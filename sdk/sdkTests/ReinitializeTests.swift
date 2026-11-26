@@ -66,7 +66,7 @@ let connectionFieldChanges: [ConnectionCase] = [
     ConnectionCase(name: "development base URL", config: reinitConfig(environment: .development(baseUrl: "https://gw.example/other/"))),
     ConnectionCase(name: "clientId", config: reinitConfig(clientId: "c2")),
     ConnectionCase(name: "shareableKey", config: reinitConfig(shareableKey: "k2")),
-    ConnectionCase(name: "request timeout", config: reinitConfig(requestTimeout: 30)),
+    ConnectionCase(name: "request timeout", config: reinitConfig(requestTimeout: 45)),
     ConnectionCase(name: "debugLoggingEnabled", config: reinitConfig(debugLoggingEnabled: true)),
 ]
 

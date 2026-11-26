@@ -217,7 +217,7 @@ GopaySDK.shared.initialize(
 )
 ```
 
-A request to the gateway waits 60 seconds for the next data before it fails with `NETWORK_001`;
+A request to the gateway waits 30 seconds for the next data before it fails with `NETWORK_001`;
 pass `requestTimeout`, in seconds, to change that.
 
 **Calling `initialize` again is safe.** React Native does it on every reload. With the same
@@ -1298,12 +1298,22 @@ What stays platform-specific, on purpose:
 | Wallet configuration | `GopayApplePayAppInfoResponse` | `GooglePayInfoResponse` |
 | `handle3dsVerification` redirect | `URL` | `String` |
 | `AwaitChargeOptions` | seconds (`interval`, `initialTimeout`) | milliseconds (`intervalMs`, `initialTimeoutMs`) |
-| Request timeout | `requestTimeout`, seconds, 60 by default | `requestTimeoutMs`, milliseconds, 30 seconds by default |
+| Request timeout | `requestTimeout`, seconds, 30 by default | `requestTimeoutMs`, milliseconds, 30 seconds by default |
 | Manual wallet path | the `applePay` card input | `GooglePayHelper` |
 | `CardServiceType` cases | lower case, `.debit` | in capitals, `DEBIT` |
 | Where the 3DS screen and the wallet sheet appear | the SDK finds the presenting view controller | the SDK follows the current Activity |
 
 The errors are the shared code contract above, with one rule for `errorCallback` on both.
+
+---
+
+## What changed in 3.2
+
+3.2 adds to 3.1 and removes nothing. The same changes are in the Android SDK unless a point says
+otherwise.
+
+- **The default request timeout is 30 seconds**, as on Android; it was 60. Pass
+  `requestTimeout: 60` to keep the old wait.
 
 ---
 
@@ -1522,9 +1532,9 @@ do {
 }
 ```
 
-Nothing changes for an app that does not set the new `requestTimeout`: the default is the 60
-seconds the SDK waited until now. A value the client cannot use, zero, negative or out of range,
-falls back to that default, as on Android, whose default stays 30 seconds.
+Nothing changed for an app that did not set the new `requestTimeout` in 3.0: the default was the
+60 seconds the SDK waited until then. Since 3.2 it is 30 seconds, as on Android. A value the
+client cannot use, zero, negative or out of range, falls back to that default, as on Android.
 
 ---
 

@@ -93,17 +93,17 @@ public struct GopayConfig: Sendable {
     public let customLocales: [String: GopayLocaleStrings]
 
     /// How long a request to the gateway waits for the next data before it fails with
-    /// ``GopaySDKError/Code/networkTimeout``, in seconds. Defaults to 60, what the SDK waited
-    /// until 3.0. A value the client cannot use, zero, negative or not finite, falls back to that
+    /// ``GopaySDKError/Code/networkTimeout``, in seconds. Defaults to 30, as on Android (60 until
+    /// 3.2). A value the client cannot use, zero, negative or not finite, falls back to that
     /// default, as the Android SDK falls back to its own.
     ///
-    /// The Android SDK has the same setting as `requestTimeoutMs`, in milliseconds, with a
-    /// default of 30 seconds. It is how long a request waits for the next data, on both
+    /// The Android SDK has the same setting as `requestTimeoutMs`, in milliseconds, with the
+    /// same default of 30 seconds. It is how long a request waits for the next data, on both
     /// platforms; neither limits the whole call.
     public let requestTimeout: TimeInterval
 
     /// The ``requestTimeout`` the SDK uses when none is given.
-    public static let defaultRequestTimeout: TimeInterval = 60
+    public static let defaultRequestTimeout: TimeInterval = 30
 
     /// Creates a new configuration for the Gopay SDK.
     /// - Parameters:
@@ -114,7 +114,7 @@ public struct GopayConfig: Sendable {
     ///   - errorCallback: Callback for error handling (default: `nil`).
     ///   - locale: Preferred form locale code; `nil` follows the device language (default: `nil`).
     ///   - customLocales: Custom locale translations to register (default: empty).
-    ///   - requestTimeout: How long a request waits for the next data, in seconds (default: 60).
+    ///   - requestTimeout: How long a request waits for the next data, in seconds (default: 30).
     public init(
         environment: GopayEnvironment,
         clientId: String? = nil,

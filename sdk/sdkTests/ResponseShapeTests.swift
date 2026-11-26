@@ -162,9 +162,9 @@ struct ResponseShapeTests {
 
 struct RequestTimeoutTests {
 
-    @Test func theDefaultIsWhatTheSDKWaitedBefore3() {
-        #expect(GopayConfig(environment: .sandbox).requestTimeout == 60)
-        #expect(GopayConfig.defaultRequestTimeout == URLSessionConfiguration.default.timeoutIntervalForRequest)
+    @Test func theDefaultIsThirtySecondsAsOnAndroid() {
+        #expect(GopayConfig(environment: .sandbox).requestTimeout == 30)
+        #expect(GopayConfig.defaultRequestTimeout == 30)
     }
 
     @Test func theConfiguredTimeoutReachesTheClient() {
@@ -179,7 +179,7 @@ struct RequestTimeoutTests {
 
     @Test(arguments: [0, -1, TimeInterval.infinity, TimeInterval.nan])
     func aTimeoutThatCannotBeUsedFallsBackToTheDefault(value: TimeInterval) {
-        #expect(GopayConfig(environment: .sandbox, requestTimeout: value).requestTimeout == 60)
+        #expect(GopayConfig(environment: .sandbox, requestTimeout: value).requestTimeout == 30)
     }
 }
 
@@ -215,6 +215,6 @@ extension SessionNetworkTests {
 
         _ = try await session.getChargeState()
 
-        #expect(StubURLProtocol.requests(forPathSuffix: "/charge").first?.timeoutInterval == 60)
+        #expect(StubURLProtocol.requests(forPathSuffix: "/charge").first?.timeoutInterval == 30)
     }
 }
