@@ -130,7 +130,10 @@ final class CheckoutViewModel {
 
     // MARK: - State
 
-    let cart = DemoCart.sample
+    /// The basket, charging the amount picked in the main menu (1 Kč off the sandbox). Read again whenever the
+    /// checkout opens a payment: SwiftUI makes this model as soon as the main menu shows, before
+    /// the amount is picked.
+    private(set) var cart = DemoCart.sample(total: DemoAmount.shared.charged)
 
     var selectedMethod: Method = .card {
         // A banner speaks about the method it was raised for, a closed Apple Pay sheet for
@@ -223,6 +226,7 @@ final class CheckoutViewModel {
         openError = nil
         // Only its own record: a later visit's opening may be running by now.
         defer { if openingVisit == visit { openingVisit = nil } }
+        cart = DemoCart.sample(total: DemoAmount.shared.charged)
         do {
             let created = try await services.createPayment(cart.total, cart.currency)
             let started = try await services.startSession(created.paymentId, created.paymentSecret)

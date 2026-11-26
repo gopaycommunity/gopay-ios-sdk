@@ -67,6 +67,11 @@ The app opens on `RootView`: two destinations, and an environment badge.
 - **Developer sandbox** → `ContentView` — the four-section console.
 - **3DS challenge on charge** picks the `challengePreference` every charge of both surfaces sends:
   Auto (default), Challenge or No challenge. A preference, not an order: the issuer decides.
+- **Payment amount** picks what every payment of both surfaces charges: 1 Kč (default) or
+  1 000 Kč. The checkout's demo discount follows it. With 1 000 Kč and a card GoPay marks for a
+  challenge, `4111 1111 1111 1111` or `5443 2280 0024 0128` (12/28, 123), the sandbox can show the
+  3DS challenge; it may still let the payment through without one (see "Testing on the sandbox"
+  in the SDK README).
 - The **environment badge** at the bottom shows the active gateway (`● SANDBOX
   gw.sandbox.gopay.com`). It is a read-only indicator: the environment comes from
   `GOPAY_DEMO_BASE_URL` and is fixed for the whole run, so point the demo somewhere else by

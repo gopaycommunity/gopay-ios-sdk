@@ -33,6 +33,13 @@ struct DemoCart {
     var subtotal: Int { items.reduce(0) { $0 + $1.lineTotal } }
     var total: Int { subtotal + shipping - discount }
 
+    /// The sample basket with the demo discount set so that it charges `total`, in minor units:
+    /// the amount picked in the main menu (`DemoAmount`).
+    static func sample(total: Int) -> DemoCart {
+        let full = sample.subtotal + sample.shipping
+        return DemoCart(items: sample.items, shipping: sample.shipping, discount: full - total)
+    }
+
     static let sample = DemoCart(
         items: [
             CartItem(emoji: "🎧", name: "Studio headphones", variant: "Over-ear · Graphite", unitPrice: 249_000, quantity: 1),

@@ -72,8 +72,9 @@ struct ContentView: View {
             Text("In production your server does this with merchant credentials and returns the pair below.")
                 .font(.footnote).foregroundColor(.secondary)
             button("Create payment on \"server\"", system: "server.rack") {
-                // `amount` is in minor units: 100 = 1 CZK.
-                let created = try await MerchantBackendSimulator.createPayment(amount: 100, currency: "CZK")
+                // `amount` is in minor units: 100 = 1 CZK. The main menu picks it.
+                let amount = DemoAmount.shared.charged
+                let created = try await MerchantBackendSimulator.createPayment(amount: amount, currency: "CZK")
                 await MainActor.run {
                     paymentId = created.paymentId
                     paymentSecret = created.paymentSecret

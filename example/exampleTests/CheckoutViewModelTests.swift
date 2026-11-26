@@ -117,12 +117,15 @@ struct CheckoutViewModelTests {
         var startErrors: [Int: Error] = [:]
         private var starts = 0
         private(set) var created = 0
+        /// The amount of each payment created, in minor units.
+        private(set) var amounts: [Int] = []
         private(set) var sessions: [FakeSession] = []
 
         var services: CheckoutViewModel.Services {
             CheckoutViewModel.Services(
-                createPayment: { [self] _, _ in
+                createPayment: { [self] amount, _ in
                     if let createError { throw createError }
+                    amounts.append(amount)
                     created += 1
                     return .init(paymentId: "p\(created)", paymentSecret: "secret", returnUrl: nil)
                 },
@@ -418,6 +421,42 @@ struct CheckoutViewModelTests {
         #expect(model.outcome?.isSuccess == true)
         #expect(model.outcome?.paymentId == "p1")
         #expect(!shop.sessions[0].closed)
+    }
+
+    /// The checkout creates its payment on the amount picked in the main menu, 1 000 Kč for 3DS.
+    @Test func theCheckoutChargesTheAmountPickedInTheMenu() async {
+        // Made before the amount is picked, as SwiftUI makes it with the main menu.
+        let shop = Shop()
+        let model = CheckoutViewModel(services: shop.services)
+        let environment = DemoAmount.shared.environment
+        DemoAmount.shared.environment = .sandbox
+        DemoAmount.shared.minorUnits = DemoAmount.forThreeDS
+        defer {
+            DemoAmount.shared.minorUnits = DemoAmount.oneCrown
+            DemoAmount.shared.environment = environment
+        }
+        await model.open()
+
+        #expect(shop.amounts == [100_000])
+        #expect(model.cart.total == 100_000)
+    }
+
+    /// Off the sandbox the checkout charges 1 Kč even with 1 000 Kč picked, as on production a
+    /// real card pays for real.
+    @Test func offTheSandboxTheCheckoutChargesOneCrown() async {
+        let shop = Shop()
+        let model = CheckoutViewModel(services: shop.services)
+        let environment = DemoAmount.shared.environment
+        DemoAmount.shared.environment = .production
+        DemoAmount.shared.minorUnits = DemoAmount.forThreeDS
+        defer {
+            DemoAmount.shared.minorUnits = DemoAmount.oneCrown
+            DemoAmount.shared.environment = environment
+        }
+        await model.open()
+
+        #expect(shop.amounts == [100])
+        #expect(model.cart.total == 100)
     }
 
     /// The charge sends the challenge preference picked in the main menu, `.auto` unless one
