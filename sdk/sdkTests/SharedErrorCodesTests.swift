@@ -96,6 +96,11 @@ let invalidCardCases: [InvalidCardCase] = [
     InvalidCardCase(name: "CVV of two digits", pan: "4444333322221111", month: "12", year: "30", cvv: "12"),
     InvalidCardCase(name: "CVV of five digits", pan: "4444333322221111", month: "12", year: "30", cvv: "12345"),
     InvalidCardCase(name: "CVV with a letter", pan: "4444333322221111", month: "12", year: "30", cvv: "12a"),
+    // `0` to `9` only, as in the form: a digit of another script is a number to Swift, not to the gateway.
+    InvalidCardCase(name: "PAN with an Arabic-Indic digit", pan: "444433332222111١", month: "12", year: "30", cvv: "123"),
+    InvalidCardCase(name: "month with a full-width digit", pan: "4444333322221111", month: "1２", year: "30", cvv: "123"),
+    InvalidCardCase(name: "year with an Arabic-Indic digit", pan: "4444333322221111", month: "12", year: "3٠", cvv: "123"),
+    InvalidCardCase(name: "CVV with an Arabic-Indic digit", pan: "4444333322221111", month: "12", year: "30", cvv: "12٣"),
 ]
 
 // Part of the serialized `SessionNetworkTests`: these build the SDK over the shared stub, and a

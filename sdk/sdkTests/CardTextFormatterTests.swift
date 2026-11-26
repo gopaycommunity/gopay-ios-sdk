@@ -39,6 +39,25 @@ struct CardTextFormatterTests {
         #expect(CardTextFormatter.cardNumber.sanitize("123456") == "123456")
     }
 
+    /// The expiration and the CVV keep the same digits as the card number: `0` to `9` only, as
+    /// the Android fields do. A digit of another script is dropped as it is typed or pasted.
+    @Test func expirationAndCvv_digits_keepOnlyAsciiDigits() {
+        #expect(CardTextFormatter.cvv.digits("1٢3") == "13", "Arabic-Indic digits are dropped")
+        #expect(CardTextFormatter.cvv.digits("１23") == "23", "full-width digits are dropped")
+        #expect(CardTextFormatter.cvv.isDigit("٣") == false)
+        #expect(CardTextFormatter.expiration.digits("1٢/2٧") == "12")
+        #expect(CardTextFormatter.expirationDigits("１２/２０２７") == "")
+        #expect(CardTextFormatter.expirationDigits("12/٢٠27") == "1227")
+        #expect(CardTextFormatter.expiration.isDigit("٣") == false)
+    }
+
+    /// A CVV that arrived with another script's digit, not through the field, is not valid.
+    @Test func aCvvWithAnotherScriptsDigitIsInvalid() {
+        #expect(GopayCardFormData(cardNumber: "4444444444444448", expirationMonth: "12", expirationYear: "30", cvv: "12٣").isCvvValid == false)
+        #expect(GopayCardFormData(cardNumber: "4444444444444448", expirationMonth: "12", expirationYear: "30", cvv: "123").isCvvValid)
+        #expect(GopayCardFormData(cardNumber: "4444444444444448", expirationMonth: "1٢", expirationYear: "30", cvv: "123").isExpirationValid == false)
+    }
+
     // MARK: - Expiration digits
 
     @Test func expiration_digits_fourDigitYearKeepsItsLastTwo() {

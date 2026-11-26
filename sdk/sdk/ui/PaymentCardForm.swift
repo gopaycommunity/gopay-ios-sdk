@@ -62,7 +62,7 @@ internal struct GopayCardFormData {
     /// The one place the form judges a card number: its validity, the focus, the error it shows
     /// and what it reports all read this.
     static func completesCardNumber(_ digits: String) -> Bool {
-        digits.count == 16 && digits.allSatisfy(CardTextFormatter.isCardNumberDigit)
+        digits.count == 16 && digits.allSatisfy(CardTextFormatter.isCardDigit)
             && passesLuhn(digits) && CardBrand.of(digits) != nil
     }
 
@@ -110,9 +110,9 @@ internal struct GopayCardFormData {
         return false
     }
     
-    /// Returns true if the CVV is valid (3 digits).
+    /// Returns true if the CVV is valid: 3 digits, `0` to `9` only, as on Android.
     var isCvvValid: Bool {
-        return cvv.count == 3 && cvv.allSatisfy { $0.isNumber }
+        return cvv.count == 3 && cvv.allSatisfy(CardTextFormatter.isCardDigit)
     }
 
     /// True when no field holds anything: a form nobody has typed into, or one the SDK emptied.

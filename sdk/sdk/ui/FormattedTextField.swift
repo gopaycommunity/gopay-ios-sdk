@@ -20,11 +20,12 @@ extension UIColor {
 /// driving a `UITextField` directly and repositioning the caret itself.
 struct CardTextFormatter {
     let maxDigits: Int
-    /// The digits the field keeps from its proposed text, before they are capped at `maxDigits`.
-    var digits: (String) -> String = { $0.filter(\.isNumber) }
+    /// The digits the field keeps from its proposed text, before they are capped at `maxDigits`:
+    /// `0` to `9` only, in every field (see ``isCardDigit(_:)``).
+    var digits: (String) -> String = { $0.filter(isCardDigit) }
     /// Whether the field keeps a character as a digit; what ``digits`` filters by, read on its
     /// own to place the caret.
-    var isDigit: (Character) -> Bool = { $0.isNumber }
+    var isDigit: (Character) -> Bool = isCardDigit
     var sanitize: (String) -> String = { $0 }
     let format: (String) -> String
 
@@ -34,8 +35,8 @@ struct CardTextFormatter {
     /// The Android form keeps the same digits.
     static let cardNumber = CardTextFormatter(
         maxDigits: 16,
-        digits: { $0.filter(isCardNumberDigit) },
-        isDigit: isCardNumberDigit
+        digits: { $0.filter(isCardDigit) },
+        isDigit: isCardDigit
     ) { digits in
         stride(from: 0, to: digits.count, by: 4).map { start -> String in
             let from = digits.index(digits.startIndex, offsetBy: start)
@@ -44,8 +45,9 @@ struct CardTextFormatter {
         }.joined(separator: " ")
     }
 
-    /// `0` to `9`, the only characters a card number is made of.
-    static func isCardNumberDigit(_ character: Character) -> Bool {
+    /// `0` to `9`, the only characters a card number, an expiration and a CVV are made of. The
+    /// expiration and the CVV keep the same digits as the card number since 3.2, as on Android.
+    static func isCardDigit(_ character: Character) -> Bool {
         character.isASCII && character.isNumber
     }
 
@@ -83,12 +85,12 @@ struct CardTextFormatter {
     /// without one, become the month and the last two digits of the year; anything else keeps its
     /// digits as before.
     static func expirationDigits(_ text: String) -> String {
-        let groups = text.split(whereSeparator: { !$0.isNumber }).map(String.init)
+        let groups = text.split(whereSeparator: { !isCardDigit($0) }).map(String.init)
         if groups.count == 2, (1...2).contains(groups[0].count), groups[1].count == 4 {
             let month = groups[0].count == 1 ? "0" + groups[0] : groups[0]
             return month + groups[1].suffix(2)
         }
-        let digits = text.filter(\.isNumber)
+        let digits = text.filter(isCardDigit)
         if groups.count == 1, digits.count == 6 {
             return String(digits.prefix(2) + digits.suffix(2))
         }

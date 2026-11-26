@@ -868,7 +868,9 @@ public class GopaySDK: @unchecked Sendable {
         }
         try require(!cardData.cardPan.isEmpty, "Card PAN cannot be empty")
         try require((13...19).contains(cardData.cardPan.count), "Card PAN must be 13-19 digits")
-        try require(cardData.cardPan.allSatisfy { $0.isNumber }, "Card PAN must contain only digits")
+        // `0` to `9` only, as in the form: a digit of another script is a number to Swift but
+        // not to the gateway. The patterns below are ASCII already.
+        try require(cardData.cardPan.allSatisfy(CardTextFormatter.isCardDigit), "Card PAN must contain only digits")
         try require(matches(cardData.expMonth, "^(0[1-9]|1[0-2])$"), "Expiration month must be 01-12")
         try require(matches(cardData.expYear, "^[0-9]{2,4}$"), "Expiration year must be 2-4 digits")
         try require(matches(cardData.cvv, "^[0-9]{3,4}$"), "CVV must be 3-4 digits")

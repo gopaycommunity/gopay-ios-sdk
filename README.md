@@ -807,6 +807,10 @@ brand is refused like a number that fails the Luhn check: the form shows the sam
 same moment, and `submitCardForm` throws `validationInvalidInput` (`VALIDATION_007`).
 `encryptCardData` does not check the brand. The Android form accepts the same brands.
 
+The card number, the expiration and the CVV take the digits 0 to 9 only; digits of other scripts
+are dropped as they are typed or pasted, and `encryptCardData` refuses them with
+`VALIDATION_007`.
+
 **Autofill is off unless you turn it on.** The card number and the expiration declare no content
 type, so iOS does not offer a saved card for them, and no field is autocorrected or spell-checked.
 iOS has no per-field switch that stops the keyboard learning from what is typed, so unlike the
@@ -1318,6 +1322,8 @@ otherwise.
 - **The 3DS return URL is matched up to a boundary.** The challenge ends on the return URL or an
   address that continues it with `/`, `?`, `#` or `&`, no longer on any address that merely
   starts with it, such as `/return` for `/ret`.
+- **The expiration and the CVV take the digits 0 to 9 only**, as the card number has since 3.1.
+  `encryptCardData` refuses digits of other scripts in any field with `VALIDATION_007`.
 
 ---
 
