@@ -33,8 +33,10 @@ PaymentCardForm(
 The 28 parameters carry the same names on Android and, with one exception, the same types, and both
 SDKs mark an invalid field the same way. Two things differ:
 
-- ``PaymentCardFormTheme/fontFamily`` is a font name here and resolves at render, while Android takes
-  a typed `FontFamily`. It is the only parameter whose type differs.
+- ``PaymentCardFormTheme/fontFamily`` is a string here and resolves at render, while Android takes
+  a typed `FontFamily`. It is the only parameter whose type differs. The string names a font
+  family the app registers (`"Inter"`) or the PostScript name of one of its faces
+  (`"Inter-Regular"`); either way the label and input weights pick the face.
 - The Android SDK adds `helperTextColor` and `helperFontSize` of its own, for a helper line neither
   the web form nor this SDK renders.
 

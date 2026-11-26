@@ -164,6 +164,92 @@ struct PaymentCardFormThemeTests {
         #expect(theme.inputUIFont(for: .large).familyName == "Georgia")
     }
 
+    /// R9: a family name works as a PostScript name does, in any letter case, as the Android
+    /// theme takes a family. A bundled font has no face named like its family, which is what the
+    /// stand-in lookup plays: it knows faces by PostScript name only. Fails while only a face
+    /// name is looked up.
+    @Test func fontFamilyFindsAFamilyThatNamesNoFace() {
+        let georgia = UIFont(name: "Georgia", size: 17)
+        func family(_ name: String) -> String? {
+            PaymentCardFormTheme.registeredFamily(
+                name,
+                face: { name, _ in name == "Inter-Regular" ? georgia : nil },
+                families: { ["Inter", "Georgia"] }
+            )
+        }
+        #expect(family("Inter") == "Inter")
+        #expect(family("inter") == "Inter")
+        #expect(family("Inter-Regular") == "Georgia", "a face name gives the face's family")
+        #expect(family("NoSuchFont") == nil)
+    }
+
+    /// V8: a name is looked up once, an unknown one included, until the registered fonts change.
+    /// Fails without the cache: every call looks the name up again.
+    @Test func theFamilyOfANameIsLookedUpOnceUntilTheFontsChange() {
+        var lookups: [String] = []
+        let cache = RegisteredFamilies(lookUp: { name in
+            lookups.append(name)
+            return name == "Inter" ? "Inter" : nil
+        })
+
+        #expect(cache.family(named: "Inter") == "Inter")
+        #expect(cache.family(named: "Inter") == "Inter")
+        #expect(cache.family(named: "Unknown") == nil)
+        #expect(cache.family(named: "Unknown") == nil)
+        #expect(lookups == ["Inter", "Unknown"])
+
+        cache.forget()
+        #expect(cache.family(named: "Unknown") == nil)
+        #expect(lookups == ["Inter", "Unknown", "Unknown"])
+    }
+
+    /// A font registered while a name is being looked up: the "not found" from before the
+    /// registration is not kept, so the next render finds the font. Fails while the lookup stores
+    /// whatever it found.
+    @Test func aLookupOvertakenByARegistrationIsNotKept() {
+        var registered = false
+        var cache: RegisteredFamilies!
+        cache = RegisteredFamilies(lookUp: { name in
+            let found = registered ? name : nil
+            if !registered {
+                // The app registers the font while this lookup runs, as expo-font does.
+                registered = true
+                cache.forget()
+            }
+            return found
+        })
+
+        #expect(cache.family(named: "Inter") == nil, "looked up before the font was there")
+        #expect(cache.family(named: "Inter") == "Inter", "found once it is")
+    }
+
+    /// The shared cache forgets on the system's notification that the registered fonts changed.
+    @Test func theSharedCacheForgetsWhenTheFontsChange() {
+        let cache = RegisteredFamilies.shared
+        cache.forget()
+        #expect(cache.family(named: "Avenir Next") == "Avenir Next")
+        NotificationCenter.default.post(
+            name: kCTFontManagerRegisteredFontsChangedNotification as NSNotification.Name, object: nil
+        )
+        #expect(cache.family(named: "Avenir Next") == "Avenir Next")
+    }
+
+    /// With the system fonts: a family in any letter case picks its faces by weight.
+    @Test func fontFamilyTakesTheNameOfAFamilyWithTheFaceByWeight() {
+        var theme = PaymentCardFormTheme()
+        for name in ["Avenir Next", "avenir next", "AvenirNext-Regular"] {
+            theme.fontFamily = name
+            theme.labelFontWeight = 700
+            let bold = theme.labelUIFont(for: .large)
+            #expect(bold.familyName == "Avenir Next", "\(name)")
+            #expect(bold.fontDescriptor.symbolicTraits.contains(.traitBold), "\(name)")
+            theme.labelFontWeight = 400
+            let regular = theme.labelUIFont(for: .large)
+            #expect(regular.familyName == "Avenir Next", "\(name)")
+            #expect(!regular.fontDescriptor.symbolicTraits.contains(.traitBold), "\(name)")
+        }
+    }
+
     @Test func errorFontUsesTheThemedErrorSize() {
         var theme = PaymentCardFormTheme()
         theme.errorFontSize = 11

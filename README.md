@@ -946,6 +946,8 @@ is themed on iOS 13 as well.
 Every key of the web card form theme, what it does here, and the value you get when you leave it
 alone. The parameters mirror Android name for name and type for type, with one exception:
 `fontFamily` is a string here and resolves at render, while Android takes a typed `FontFamily`.
+The string names a font family the app registers (`"Inter"`) or the PostScript name of one of
+its faces (`"Inter-Regular"`); either way the label and input weights pick the face.
 
 | Web key | iOS parameter | iOS default | Web default |
 | --- | --- | --- | --- |
@@ -1373,6 +1375,9 @@ otherwise.
 - **One submit per form at a time.** A second `submitCardForm` or `submitCardFormWithMetadata`
   for a form whose submit is still running no longer encrypts again: it returns the first call's
   result. The form's fields are read-only while a submit runs.
+- **`fontFamily` takes the name of a font family** as well as the PostScript name of a face, in
+  any letter case, and the weights pick the face (iOS only; the Android theme takes a family
+  already).
 
 ---
 

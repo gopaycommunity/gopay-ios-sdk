@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 /// Theme configuration for the payment card form.
 ///
@@ -20,9 +21,11 @@ public struct PaymentCardFormTheme: Equatable, Sendable {
 
     // MARK: - Typography
 
-    /// Name of a font registered with the app, applied to every text in the form. `nil`, or a name
-    /// the app has not registered, uses the system font. Unlike the web this is a single font
-    /// name, not a CSS stack.
+    /// Font applied to every text in the form: the name of a font family registered with the app
+    /// (`"Inter"`), or the PostScript name of one of its faces (`"Inter-Regular"`), either way
+    /// with the face picked by the label and input weights. `nil`, or a name the app has not
+    /// registered, uses the system font. Unlike the web this is a single name, not a CSS stack.
+    /// The Android theme takes a family as well.
     public var fontFamily: String?
 
     // MARK: - Labels
@@ -321,10 +324,10 @@ extension PaymentCardFormTheme {
     /// CoreText does not synthesize a heavier one from it; a family without a bold face keeps its
     /// nearest one.
     private func baseFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
-        guard let fontFamily = fontFamily, let named = UIFont(name: fontFamily, size: size) else {
+        guard let fontFamily, let familyName = RegisteredFamilies.shared.family(named: fontFamily) else {
             return .systemFont(ofSize: size, weight: weight)
         }
-        let family = UIFontDescriptor(fontAttributes: [.family: named.familyName])
+        let family = UIFontDescriptor(fontAttributes: [.family: familyName])
         var symbolic = family.symbolicTraits
         if weight.rawValue >= UIFont.Weight.semibold.rawValue {
             symbolic.insert(.traitBold)
@@ -334,6 +337,25 @@ extension PaymentCardFormTheme {
         let descriptor = (family.withSymbolicTraits(symbolic) ?? family)
             .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
         return UIFont(descriptor: descriptor, size: size)
+    }
+
+    /// The registered family `name` stands for: the family of the face it names (a PostScript
+    /// or full name), or the family it names itself, in any letter case. `nil` for a name the app
+    /// has not registered. A font an app bundles, such as Inter, has no face named like its family
+    /// (`"Inter"` against `"Inter-Regular"` and `"Inter Regular"`), so the family is looked up on
+    /// its own; the system fonts happen to have one.
+    ///
+    /// - Parameters:
+    ///   - face: How a face is found by name; `UIFont(name:size:)`, a stand-in in tests.
+    ///   - families: The registered families; `UIFont.familyNames`, a stand-in in tests.
+    static func registeredFamily(
+        _ name: String,
+        size: CGFloat = 17,
+        face: (String, CGFloat) -> UIFont? = { UIFont(name: $0, size: $1) },
+        families: () -> [String] = { UIFont.familyNames }
+    ) -> String? {
+        if let face = face(name, size) { return face.familyName }
+        return families().first { $0.caseInsensitiveCompare(name) == .orderedSame }
     }
 }
 
@@ -355,5 +377,59 @@ extension ContentSizeCategory {
         case .accessibilityExtraExtraExtraLarge: return .accessibilityExtraExtraExtraLarge
         @unknown default: return .large
         }
+    }
+}
+
+/// What ``PaymentCardFormTheme/registeredFamily(_:size:face:families:)`` found for each name, so
+/// the form does not search the registered families on every render, an unknown name included.
+/// Forgotten whenever the app registers or drops a font, as `expo-font` does after the first
+/// render, so a font loaded later is found. A lookup that a registration overtook is not kept:
+/// its "not found" may predate the font.
+final class RegisteredFamilies: @unchecked Sendable {
+    static let shared = RegisteredFamilies()
+
+    private let lock = NSLock()
+    /// The family by name; `.some(nil)` for a name no registered font answers.
+    private var found: [String: String?] = [:]
+    /// Counts the times the cache was forgotten, so a lookup that started before a registration
+    /// does not store what it found after it.
+    private var generation = 0
+    /// How a name is looked up; ``PaymentCardFormTheme/registeredFamily(_:size:face:families:)``,
+    /// a stand-in in tests.
+    private let lookUp: (String) -> String?
+
+    init(lookUp: @escaping (String) -> String? = { PaymentCardFormTheme.registeredFamily($0) }) {
+        self.lookUp = lookUp
+        NotificationCenter.default.addObserver(
+            forName: kCTFontManagerRegisteredFontsChangedNotification as NSNotification.Name,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.forget()
+        }
+    }
+
+    func family(named name: String) -> String? {
+        lock.lock()
+        if let known = found[name] {
+            lock.unlock()
+            return known
+        }
+        let startedIn = generation
+        lock.unlock()
+        let family = lookUp(name)
+        lock.lock()
+        if generation == startedIn {
+            found[name] = .some(family)
+        }
+        lock.unlock()
+        return family
+    }
+
+    func forget() {
+        lock.lock()
+        found = [:]
+        generation += 1
+        lock.unlock()
     }
 }
