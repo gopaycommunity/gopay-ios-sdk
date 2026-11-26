@@ -189,6 +189,27 @@ struct ChargeVerificationNavigationPolicyTests {
         #expect(completes("https://3ds.example/step", returnUrl: "https://shop.example/return") == false)
     }
 
+    /// The return URL counts only up to a boundary: an address that merely starts with it is
+    /// another page of the shop. Same cases as the Android SDK.
+    @Test func theReturnURLIsMatchedUpToABoundary() {
+        let returnUrl = "https://shop.example/ret"
+        for address in ["https://shop.example/ret", "https://shop.example/ret?x=1", "https://shop.example/ret/done",
+                        "https://shop.example/ret#a", "https://shop.example/ret&x=1"] {
+            #expect(completes(address, returnUrl: returnUrl), "\(address) should end the verification")
+        }
+        for address in ["https://shop.example/retX", "https://shop.example/ret-old", "https://shop.example/return",
+                        "https://shop.example/ret.html"] {
+            #expect(completes(address, returnUrl: returnUrl) == false, "\(address) should not end the verification")
+        }
+        // A return URL that ends in a boundary itself is open to whatever follows.
+        #expect(completes("https://shop.example/ret/x", returnUrl: "https://shop.example/ret/"))
+        #expect(completes("https://shop.example/r?a=1&b=2", returnUrl: "https://shop.example/r?a=1&"))
+        #expect(completes("https://shop.example/r?a=12", returnUrl: "https://shop.example/r?a=1") == false)
+        #expect(completes("https://shop.example/r?a=1&b=2", returnUrl: "https://shop.example/r?a=1"))
+        #expect(completes("https://shop.example/anything", returnUrl: "https://shop.example"))
+        #expect(completes(GopaySDK.chargeReturnUrl + "-other", returnUrl: nil) == false)
+    }
+
     /// Without a return URL the SDK falls back to its own constant.
     @Test func withoutAReturnURLTheConstantEndsTheVerification() {
         #expect(completes(GopaySDK.chargeReturnUrl, returnUrl: nil))

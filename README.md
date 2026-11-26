@@ -606,8 +606,9 @@ the gateway appends lands in front of it, and the address no longer matches.
 
 It has three ends, not two:
 
-- **Answered** — the ACS navigates to an address starting with the return URL, which the
-  WebView intercepts without loading, and the call returns normally. Read the outcome with
+- **Answered** — the ACS navigates to the return URL, or to an address that continues it with
+  `/`, `?`, `#` or `&`, which the WebView intercepts without loading, and the call returns
+  normally. `https://shop.example/ret` is not matched by `https://shop.example/return`. Read the outcome with
   `getChargeState()`; the SDK does not decide whether the payment went through.
 - **Closed** — the screen closed before the challenge returned, which throws `GopaySDKError` with
   `paymentCancelled` (`PAYMENT_011`), whether the user closed it or something other than the SDK
@@ -1314,6 +1315,9 @@ otherwise.
 
 - **The default request timeout is 30 seconds**, as on Android; it was 60. Pass
   `requestTimeout: 60` to keep the old wait.
+- **The 3DS return URL is matched up to a boundary.** The challenge ends on the return URL or an
+  address that continues it with `/`, `?`, `#` or `&`, no longer on any address that merely
+  starts with it, such as `/return` for `/ret`.
 
 ---
 

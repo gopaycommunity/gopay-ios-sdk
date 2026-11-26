@@ -135,10 +135,21 @@ enum GopayVerificationNavigationPolicy {
     private static let encodedWhitespace = ["%20", "%09", "%0A", "%0D"]
 
     /// Whether this navigation is the ACS coming back, i.e. the verification is over. Matched by
-    /// prefix, so whatever the gateway appends to the address still counts.
+    /// prefix, so whatever the gateway appends to the address still counts, but only at a
+    /// boundary: right after the return URL comes the end of the address or one of `/`, `?`, `#`
+    /// and `&`, so `/ret` is not matched by `/return`. A return URL that itself ends in `/`, `?`
+    /// or `&` takes whatever follows. The Android SDK applies the same rule.
     static func completesVerification(_ url: URL, completionPrefix: String) -> Bool {
-        url.absoluteString.hasPrefix(completionPrefix)
+        let address = url.absoluteString
+        guard address.hasPrefix(completionPrefix) else { return false }
+        guard let next = address.dropFirst(completionPrefix.count).first,
+              let last = completionPrefix.last, !boundaries.contains(last) else { return true }
+        return boundaries.contains(next) || next == "#"
     }
+
+    /// The characters that close the return URL in a navigation that continues it. `#` closes it
+    /// too, but a return URL ending in one is not taken as open to anything after it.
+    private static let boundaries: Set<Character> = ["/", "?", "&"]
 
     /// The error for a redirect URL the verification WebView cannot load, or `nil` when it can.
     ///
