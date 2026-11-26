@@ -310,6 +310,10 @@ public actor PaymentSession {
         await close(reportsLeave: true)
     }
 
+    /// Whether ``close()`` has run: from that moment on, before the SDK has dropped the session
+    /// from its registry.
+    var isClosed: Bool { paymentSecret == nil }
+
     /// ``close()``, and whether the telemetry hears of it as the session's leave. A session that
     /// lost the race for its payment never started as far as the telemetry knows, so its close
     /// only drops it from the attribution.

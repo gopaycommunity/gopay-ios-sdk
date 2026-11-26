@@ -1010,10 +1010,11 @@ extension SessionNetworkTests {
         await #expect(throws: GopaySDKError.self) { _ = try await sdk.startPaymentSession(paymentId: "dup", paymentSecret: "s") }
         await first.close()
 
-        // The duplicate never registered, so it sends no init-session of its own.
-        let events = await probe.settledEvents(6)
+        // The duplicate is refused before its token request (GPMOB-177), so it sends neither a
+        // token request nor an init-session of its own, only its error.
+        let events = await probe.settledEvents(5)
         #expect(events.compactMap { ($0["navigation_type"] ?? $0["function_name"] ?? $0["action"]) as? String } == [
-            "token", "navigate", "init-session", "token", "AUTH_012", "leave",
+            "token", "navigate", "init-session", "AUTH_012", "leave",
         ])
         #expect(events.allSatisfy { $0["payment_session_id"] as? String == "dup" })
     }

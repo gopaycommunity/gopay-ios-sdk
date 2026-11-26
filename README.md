@@ -1184,7 +1184,7 @@ original error as `underlying`, and so is a card encryption that fails, with `IN
 | `AUTH_009` | Payment token expired and couldn't be re-acquired |
 | `AUTH_010` | `payment_id` / `payment_secret` rejected by `/oauth2/token` (HTTP 400, 401 or 403 only) |
 | `AUTH_011` | `clientId` / `shareableKey` missing for a public-endpoint call, including the browser data fetch a charge runs first |
-| `AUTH_012` | A session for this `payment_id` already exists |
+| `AUTH_012` | A session for this `payment_id` already exists. Checked before the token request |
 | `AUTH_013` | A call on a session after `close()`, or after an `initialize` with another connection closed it, refused before anything is sent; `handle3dsVerification` still runs. Also a `startPaymentSession` overtaken by an `initialize` with another connection |
 | `PAYMENT_003` | Apple Pay produced no usable payment token (unreadable, or empty as in the iOS Simulator) |
 | `PAYMENT_004` | Apple Pay cannot be used: the device cannot pay with it, no supported card network, or the sheet could not be shown |
@@ -1334,6 +1334,10 @@ otherwise.
 - **`initialize` replaces the custom locales of the one before.** A code the new config's
   `customLocales` leaves out is removed, also with the same connection; until now it stayed until
   the app restarted. Locales added with `GopayLocales.register` stay.
+- **A second start for a payment with a live session throws `AUTH_012` at once.**
+  `startPaymentSession` asks for the existing session before the token request, so the second
+  start sends nothing, and a wrong secret or a missing network no longer turn the answer into
+  another error.
 
 ---
 

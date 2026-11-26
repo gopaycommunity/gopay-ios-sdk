@@ -93,9 +93,9 @@ The callback runs on whatever thread the failing call ends on, not necessarily t
 
 ### AUTH_012: Payment Session Already Exists
 - **Case**: `authPaymentSessionAlreadyExists`
-- **Description**: A `PaymentSession` for the given `payment_id` is already registered
+- **Description**: A session for this `payment_id` already exists. Checked before the token request
 - **Common Causes**:
-  - `startPaymentSession` called twice for the same payment
+  - `startPaymentSession` called twice for the same payment; the second call sends nothing, whatever secret it carries and with or without a network
 - **Developer Action**:
   - Reuse it via `getPaymentSession(_:)`, or `close()` it before starting another
 - **A charge may exist**: No: the second start sent nothing to the payment

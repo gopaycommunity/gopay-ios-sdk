@@ -24,9 +24,9 @@ import PassKit
 /// mutable property is guarded: the configuration, its telemetry, the gateway objects made from
 /// it and the registry of its sessions by `configLock`, replaced together by an
 /// ``initialize(with:)`` with another connection; the card forms by `cardFormDataLock`; the
-/// sessions live in an actor. The five test hooks, `makeTelemetry`, `makeNetworkClient`,
-/// `beforeRetiringReplacedSessions`, `warnSink` and `deviceLanguages`, are set by tests before the
-/// SDK is used and by nothing else.
+/// sessions live in an actor. The six test hooks, `makeTelemetry`, `makeNetworkClient`,
+/// `beforeRetiringReplacedSessions`, `beforeDroppingClosedSession`, `warnSink` and
+/// `deviceLanguages`, are set by tests before the SDK is used and by nothing else.
 public class GopaySDK: @unchecked Sendable {
 
     /// The current version of the SDK.
@@ -86,6 +86,11 @@ public class GopaySDK: @unchecked Sendable {
     /// it retires the replaced registry. `nil` outside tests, which hold it to let a start register
     /// into the replaced registry first; set before the SDK is used.
     var beforeRetiringReplacedSessions: (@Sendable () async -> Void)?
+
+    /// Awaited by a closed session before the SDK drops it from the registry. `nil` outside tests,
+    /// which hold it to start the same payment again while the closed session is still
+    /// registered; set before the SDK is used.
+    var beforeDroppingClosedSession: (@Sendable () async -> Void)?
 
     /// The client the gateway is reached through outside tests.
     private static func defaultNetworkClient(for config: GopayConfig) -> AsyncHTTPClient {
@@ -334,7 +339,9 @@ public class GopaySDK: @unchecked Sendable {
     ///
     /// Each `paymentId` may have at most one live session at a time; ``PaymentSession/close()`` it
     /// before starting another for the same payment, or reuse an existing one via
-    /// ``getPaymentSession(_:)``.
+    /// ``getPaymentSession(_:)``. A second start for a payment that has a live session throws
+    /// ``GopaySDKError/Code/authPaymentSessionAlreadyExists`` before anything goes out, whatever
+    /// secret it carries and with or without a network.
     ///
     /// Once started, the session tells GoPay which SDK and version works with the payment, and
     /// GoPay sets the payment's language from the device's languages. This call returns once GoPay
@@ -393,6 +400,11 @@ public class GopaySDK: @unchecked Sendable {
             throw GopaySDKError(.validationInvalidInput, message: "paymentSecret must not be empty")
         }
 
+        // A payment that already has a live session is refused before the token request: a
+        // second start then costs no request, and a wrong secret or a missing network does not
+        // turn the answer into another error. The registration below still decides a race.
+        try await registry.ensureNoSession(for: paymentId)
+
         telemetry.attach(paymentId: paymentId)
         let session: PaymentSession
         do {
@@ -404,7 +416,10 @@ public class GopaySDK: @unchecked Sendable {
                 publicApi: gateway.publicAPI,
                 client: gateway.client,
                 callbacks: SessionCallbacks(
-                    onClose: { session in await registry.remove(session) },
+                    onClose: { [weak self] session in
+                        await self?.beforeDroppingClosedSession?()
+                        await registry.remove(session)
+                    },
                     // The session outlives nothing of the SDK that made it: `shared` lives for the
                     // process, and a test instance that is gone has no callback left to call.
                     report: { [weak self] error, paymentId in self?.report(error, paymentId: paymentId) },
