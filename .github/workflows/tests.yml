@@ -23,7 +23,7 @@ jobs:
   test:
     name: xcodebuild test
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
@@ -64,6 +64,19 @@ jobs:
             | sed -E "s/^Test case '([^']+)' failed on .*/\1/" | sort -u \
             | while read -r test; do echo "::warning title=Test passed only on a retry::$test"; done \
             || true
+
+      # The demo app's own tests: the checkout logic, built against the SDK in this checkout (the
+      # committed project points at the local package). No GoPay values are needed, Local.xcconfig
+      # is optional and the tests reach no gateway.
+      - name: Run the demo app's tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project example/example.xcodeproj \
+            -scheme example \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -resultBundlePath test-results/ExampleTestResults.xcresult \
+            2>&1 | tee test-results/example-xcodebuild.log
 
       # Upload the parent directory so the download keeps its .xcresult wrapper and opens in Xcode.
       - name: Upload test results
