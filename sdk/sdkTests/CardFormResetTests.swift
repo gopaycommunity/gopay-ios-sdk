@@ -149,6 +149,78 @@ struct CardFormResetTests {
         #expect(textFields(in: window)[0].text == "4444")
     }
 
+    // MARK: The submitAttempted flag (R12)
+
+    /// A submit raises the flag in `.hidden` too: the form shows nothing, the host hears `true`.
+    @Test func aSubmitRaisesTheFlagInTheHiddenMode() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let attempted = Box(false)
+        let window = try await host(
+            PaymentCardForm(validation: .hidden, submitAttempted: attempted.binding, formId: "r12-hidden")
+        )
+        defer { window.isHidden = true }
+        let before = formHeight(in: window)
+
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "r12-hidden")
+
+        #expect(await settle(until: attempted.value == true))
+        await drainMainQueue(laidOut: window)
+        #expect(formHeight(in: window) == before, "the hidden mode shows no error")
+    }
+
+    /// A host that stops driving the flag leaves it where the form showed it: the errors the
+    /// host's `true` showed stay. Fails while the form's own flag ignores the host's value.
+    @Test func aFormTheHostStopsDrivingCarriesOnFromTheLastValueItShowed() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = InputsHost()
+        host.validation = .onSubmit
+        host.attempted = Box(false).binding
+        let window = try await self.host(InputsHostView(host: host, formId: "r12-carry"))
+        defer { window.isHidden = true }
+        let withoutErrors = formHeight(in: window)
+
+        host.attempted = Box(true).binding
+        #expect(await settle(until: formHeight(in: window) > withoutErrors), "the host's true shows the errors")
+        let withErrors = formHeight(in: window)
+
+        host.attempted = nil
+        await drainMainQueue(laidOut: window)
+        #expect(formHeight(in: window) == withErrors, "the form carries on from true")
+    }
+
+    /// A host that starts driving the flag decides it: its `false` hides what the form's own
+    /// `true` showed.
+    @Test func aHostThatStartsDrivingTheFlagDecidesIt() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = InputsHost()
+        host.validation = .onSubmit
+        let window = try await self.host(InputsHostView(host: host, formId: "r12-take"))
+        defer { window.isHidden = true }
+        let withoutErrors = formHeight(in: window)
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "r12-take")
+        #expect(await settle(until: formHeight(in: window) > withoutErrors))
+
+        host.attempted = Box(false).binding
+
+        #expect(await settle(until: formHeight(in: window) == withoutErrors))
+    }
+
+    /// The registered form leaving with the flag up tells the host `false`, also in `.hidden`.
+    @Test func aFormLeavingWithTheFlagUpLowersTheHostsFlag() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let attempted = Box(false)
+        let window = try await host(
+            PaymentCardForm(validation: .hidden, submitAttempted: attempted.binding, formId: "r12-leave")
+        )
+        defer { window.isHidden = true }
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "r12-leave")
+        #expect(await settle(until: attempted.value == true))
+
+        window.rootViewController = nil
+
+        #expect(await settle(until: attempted.value == false))
+    }
+
     // MARK: Two forms under one ID
 
     /// Two forms under the same ID share the host's binding, as a navigation transition or a
@@ -298,21 +370,6 @@ struct CardFormResetTests {
         await settle(until: attempted.value == true)
 
         #expect(attempted.value == true)
-    }
-
-    /// `.hidden` has nothing to reveal, so a submit leaves the host's flag alone, as in 2.x.
-    @Test func aSubmitLeavesTheFlagAloneInHiddenMode() async throws {
-        GopaySDK.shared.clearCardFormData()
-        let attempted = Box(false)
-        let window = try await host(
-            PaymentCardForm(validation: .hidden, submitAttempted: attempted.binding, formId: "submit-hidden")
-        )
-        defer { window.isHidden = true }
-
-        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "submit-hidden")
-        await drainMainQueue(laidOut: window)
-
-        #expect(attempted.value == false)
     }
 
     /// Only the form the submit was for is told: a submit for another ID, or for one no form is

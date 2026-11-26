@@ -124,7 +124,8 @@ internal struct GopayCardFormData {
 /// Controls whether and when ``PaymentCardForm`` renders localized inline validation errors.
 public enum PaymentCardFormValidationDisplay: Sendable {
     /// Do not render inline errors — display is host-driven (default). Read the localized strings
-    /// via `GopaySDK.shared.currentLocaleStrings(...)` to show your own.
+    /// via `GopaySDK.shared.currentLocaleStrings(...)` to show your own. A submit still raises
+    /// the form's `submitAttempted` flag, so a host that passes the binding knows when to.
     case hidden
     /// Show a field's error once the user is done with it, not while it is being typed: when it
     /// holds as many digits as it takes and still fails (a mistyped card number, a past date),
@@ -239,14 +240,16 @@ public struct PaymentCardForm: View {
     @State private var expirationWasLeft: Bool = false
     @State private var cvvWasLeft: Bool = false
 
-    /// Whether a submit ran for this form since its fields were last emptied, kept here when the
-    /// host passed no `submitAttempted` binding. See ``submitAttempted``.
+    /// Whether a submit ran for this form since its fields were last emptied: the whole flag when
+    /// the host passed no `submitAttempted` binding, a shadow of the host's value while it does,
+    /// so a form the host stops driving carries on from what it showed. See ``submitAttempted``.
+    /// The Android `SubmitAttemptedFlag` keeps the same shadow.
     @State private var ownSubmitAttempted: Bool = false
 
     /// The parameters the host passes now, for what the SDK tells the form later. The handlers the
     /// form registers on appear outlive the value of the form they were made from, so they read
-    /// `validation` and the `submitAttempted` binding here rather than from that value, and a
-    /// change on a form on screen reaches them without a new registration. The Android form reads
+    /// the `submitAttempted` binding here rather than from that value, and a change on a form on
+    /// screen reaches them without a new registration. The Android form reads
     /// the same through `rememberUpdatedState`.
     @State private var current = CurrentInputs()
 
@@ -256,11 +259,10 @@ public struct PaymentCardForm: View {
     private var submitAttempted: Bool {
         get { hostSubmitAttempted?.wrappedValue ?? ownSubmitAttempted }
         nonmutating set {
-            if let host = current.hostSubmitAttempted {
-                if host.wrappedValue != newValue { host.wrappedValue = newValue }
-            } else {
-                ownSubmitAttempted = newValue
+            if let host = current.hostSubmitAttempted, host.wrappedValue != newValue {
+                host.wrappedValue = newValue
             }
+            ownSubmitAttempted = newValue
         }
     }
 
@@ -278,10 +280,13 @@ public struct PaymentCardForm: View {
     ///                 (default: ``PaymentCardFormValidationDisplay/hidden``).
     ///   - submitAttempted: The flag of the `.onSubmit` and `.live` modes: whether a submit was
     ///              attempted since the fields were last emptied. The SDK raises it on
-    ///              ``GopaySDK/submitCardForm(formId:)`` and the form lowers it when it empties
-    ///              its fields; pass a binding to raise or lower it yourself as well. `nil`
-    ///              (default) leaves the flag to the form. The Android form takes the same flag
-    ///              as `submitAttempted` and `onSubmitAttemptedChange`.
+    ///              ``GopaySDK/submitCardForm(formId:)`` in every mode, `.hidden` included, and
+    ///              the form lowers it when it empties its fields or leaves the screen; pass a
+    ///              binding to raise or lower it yourself as well. `nil` (default) leaves the flag
+    ///              to the form. The form keeps a flag of its own even while you drive it: when
+    ///              you stop passing the binding, it carries on from the last value it showed.
+    ///              The Android form takes the same flag as `submitAttempted` and
+    ///              `onSubmitAttemptedChange`.
     ///   - isValid: Binding the form writes its validity into, filled from the first render
     ///              onwards. Omit it if you do not need the state; the default binding discards
     ///              the writes.
@@ -523,7 +528,7 @@ public struct PaymentCardForm: View {
 
     public var body: some View {
         // Not state: writing it does not invalidate the view, it only keeps the handlers current.
-        let _ = current.take(validation: validation, hostSubmitAttempted: hostSubmitAttempted)
+        let _ = current.take(hostSubmitAttempted: hostSubmitAttempted)
         VStack(spacing: groupSpacing) {
             // Card number input (first row)
             field(
@@ -668,6 +673,11 @@ public struct PaymentCardForm: View {
         // rather than `accessibilityHidden(_:)`, which needs iOS 14.
         .accessibility(hidden: isCovered)
         .overlay(privacyCoverView)
+        // The form's own flag follows the host's while the host drives it, so a host that stops
+        // passing the binding leaves the flag where the form showed it, as on Android.
+        .onReceive(Just(hostSubmitAttempted?.wrappedValue)) { hostValue in
+            if let hostValue, ownSubmitAttempted != hostValue { ownSubmitAttempted = hostValue }
+        }
         .onReceive(CardFormCaptureProtection.coverChanges) { notification in
             privacyCover.receive(notification.name, screenIsCaptured: captureProtection.screenIsCaptured)
             endInputWhileCaptured()
@@ -868,16 +878,13 @@ public struct PaymentCardForm: View {
         )
     }
 
-    /// What ``GopaySDK/submitCardForm(formId:)`` tells the form: in the `.onSubmit` and `.live`
-    /// modes the errors of every invalid field show from now on, until the fields are emptied
-    /// again; `.live` still leaves an empty field alone. `.hidden` has nothing to reveal.
+    /// What ``GopaySDK/submitCardForm(formId:)`` tells the form: the flag goes up in every mode.
+    /// In `.onSubmit` and `.live` the errors of every invalid field show from now on, until the
+    /// fields are emptied again; `.live` still leaves an empty field alone. `.hidden` shows
+    /// nothing, but a host driving the flag hears `true` and can show its own errors, as on
+    /// Android.
     private func markSubmitAttempted() {
-        switch current.validation {
-        case .onSubmit, .live:
-            submitAttempted = true
-        case .hidden:
-            break
-        }
+        submitAttempted = true
     }
 
     /// Publishes the current validity to the host's binding, while this form is the one
@@ -923,15 +930,14 @@ struct PaymentCardForm_Previews: PreviewProvider {
 
 // MARK: - Current inputs
 
-/// The `validation` and `submitAttempted` binding a ``PaymentCardForm`` was last rendered with,
-/// held by reference for the handlers the form registered with the SDK. Main thread only, like the
-/// form itself.
+/// The `submitAttempted` binding a ``PaymentCardForm`` was last rendered with, held by reference
+/// for the handlers the form registered with the SDK. Main thread only, like the form itself.
+/// What the handlers do no longer depends on `validation` (a submit raises the flag in every
+/// mode), so the binding is all they need.
 private final class CurrentInputs {
-    private(set) var validation: PaymentCardFormValidationDisplay = .hidden
     private(set) var hostSubmitAttempted: Binding<Bool>?
 
-    func take(validation: PaymentCardFormValidationDisplay, hostSubmitAttempted: Binding<Bool>?) {
-        self.validation = validation
+    func take(hostSubmitAttempted: Binding<Bool>?) {
         self.hostSubmitAttempted = hostSubmitAttempted
     }
 }

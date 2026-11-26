@@ -1118,6 +1118,14 @@ lowers it whenever it empties its fields, e.g. after a successful `submitCardFor
 emptied fields do not light up as required. Without `submitAttempted` the form keeps the flag
 itself.
 
+The SDK raises the form's `submitAttempted` flag on every `submitCardForm()` and
+`submitCardFormWithMetadata()` for the form, in all three `validation` modes. In `.hidden` the
+form shows nothing for it, but a host that passes `submitAttempted` hears `true` and can show
+its own errors. A form that leaves the screen with the flag raised lowers it and tells the host
+`false`, as it reports itself invalid when it leaves. The form keeps a flag of its own even while
+the host drives it: when the host stops passing `submitAttempted`, the form carries on from the
+last value it showed, and when the host starts passing it, the host's value counts.
+
 `.live` shows a
 field's error once the user is done with it, not while they are still typing: when the field holds
 as many digits as it takes and still fails (a card number that fails its check digit, a past
@@ -1341,6 +1349,9 @@ otherwise.
 - **`validation` and the `submitAttempted` binding changed on a form on screen reach the SDK.**
   A submit raises and a clear lowers the binding the form has now, with the `validation` it has
   now; until now they kept those the form appeared with. The Android form already did this.
+- **A submit raises `submitAttempted` in the `.hidden` mode too.** The form shows nothing, but a
+  host that passes the binding hears `true`. A form the host stops driving carries on from the
+  last value it showed.
 
 ---
 

@@ -185,9 +185,10 @@ public class GopaySDK: @unchecked Sendable {
         /// only drops the SDK's own copy; the digits the user typed stay on screen until the form
         /// itself is told to let go of them.
         let reset: () -> Void
-        /// Tells a form in the `.onSubmit` validation mode that a submit was attempted, so it
-        /// shows its errors. Called by ``GopaySDK/submitCardForm(formId:)`` before the card is
-        /// validated, whatever the outcome, which is what the Android form does too.
+        /// Tells a form that a submit was attempted, so it raises its `submitAttempted` flag in
+        /// every validation mode and an `.onSubmit` form shows its errors. Called by
+        /// ``GopaySDK/submitCardForm(formId:)`` before the card is validated, whatever the
+        /// outcome, which is what the Android form does too.
         let submitAttempted: () -> Void
     }
 
@@ -773,7 +774,7 @@ public class GopaySDK: @unchecked Sendable {
     internal func registerCardFormReset(
         _ reset: @escaping () -> Void,
         submitAttempted: @escaping () -> Void = {
-            // A form without .onSubmit validation has no errors to reveal on a submit.
+            // A caller that registers no form has no flag to raise.
         },
         formId: String,
         owner: AnyObject
