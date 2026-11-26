@@ -451,9 +451,10 @@ final class CheckoutViewModel {
         }
 
         busyLabel = "Authorizing…"
+        let preference = DemoChallenge.shared.preference
         // The browser data is left to the SDK, which derives it from the device.
         try await runCharge(session: session) {
-            try await session.chargeWithEncryptedCard(jwe, challengePreference: .auto)
+            try await session.chargeWithEncryptedCard(jwe, challengePreference: preference)
         }
     }
 
@@ -476,8 +477,9 @@ final class CheckoutViewModel {
         let token = try await services.tokenizeCard(jwe)
 
         busyLabel = "Authorizing…"
+        let preference = DemoChallenge.shared.preference
         try await runCharge(session: session) {
-            try await session.chargeWithCardToken(token, challengePreference: .auto)
+            try await session.chargeWithCardToken(token, challengePreference: preference)
         }
     }
 

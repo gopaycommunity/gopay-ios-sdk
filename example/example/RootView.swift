@@ -55,6 +55,8 @@ struct RootView: View {
                     Spacer()
 
                     VStack(spacing: 8) {
+                        ChallengePreferencePicker()
+                            .padding(.bottom, 6)
                         EnvironmentBadge()
                         Text("Both surfaces talk to this gateway and share DemoConfig.")
                             .font(.system(size: 12))

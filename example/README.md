@@ -65,6 +65,8 @@ The app opens on `RootView`: two destinations, and an environment badge.
 
 - **Demo checkout** → `CheckoutView` — see below.
 - **Developer sandbox** → `ContentView` — the four-section console.
+- **3DS challenge on charge** picks the `challengePreference` every charge of both surfaces sends:
+  Auto (default), Challenge or No challenge. A preference, not an order: the issuer decides.
 - The **environment badge** at the bottom shows the active gateway (`● SANDBOX
   gw.sandbox.gopay.com`). It is a read-only indicator: the environment comes from
   `GOPAY_DEMO_BASE_URL` and is fixed for the whole run, so point the demo somewhere else by

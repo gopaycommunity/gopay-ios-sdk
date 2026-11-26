@@ -282,9 +282,10 @@ struct ContentView: View {
     }
 
     private func chargeWithCardToken() async throws {
+        let preference = DemoChallenge.shared.preference
         try await runCharge(labelled: "charge(.cardToken)") { session, browserData in
             try await session.charge(
-                .cardToken(cardToken, browserData: browserData, challengePreference: .auto)
+                .cardToken(cardToken, browserData: browserData, challengePreference: preference)
             )
         }
     }
@@ -292,12 +293,13 @@ struct ContentView: View {
     /// Charges the JWE from the field directly via the `ENCRYPTED_CARD` input — no
     /// `POST /cards/tokens` round-trip. The field is autofilled by "Encrypt card → JWE" above.
     private func chargeWithEncryptedCard() async throws {
+        let preference = DemoChallenge.shared.preference
         try await runCharge(labelled: "charge(.encryptedCard)") { session, browserData in
             try await session.charge(
                 .encryptedCard(
                     jwe.trimmingCharacters(in: .whitespacesAndNewlines),
                     browserData: browserData,
-                    challengePreference: .auto
+                    challengePreference: preference
                 )
             )
         }

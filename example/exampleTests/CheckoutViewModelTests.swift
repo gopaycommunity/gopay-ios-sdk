@@ -29,6 +29,8 @@ struct CheckoutViewModelTests {
         var waits: [Result<ChargePaymentResponse, Error>] = [.success(ChargePaymentResponse(id: "ch", state: .succeeded))]
         var outcomeResult: Result<PaymentOutcome, Error> = .failure(URLError(.notConnectedToInternet))
         private(set) var charges = 0
+        /// The challenge preference of each charge, in order.
+        private(set) var preferences: [ChallengePreference?] = []
         private(set) var waitCalls = 0
         private(set) var outcomeReads = 0
         private(set) var chargeStateReads = 0
@@ -62,10 +64,16 @@ struct CheckoutViewModelTests {
         func charge(_ request: ChargePaymentRequest) async throws -> ChargePaymentResponse { try sendCharge() }
         func chargeWithCardToken(
             _ cardToken: String, browserData: BrowserData?, challengePreference: ChallengePreference?
-        ) async throws -> ChargePaymentResponse { try sendCharge() }
+        ) async throws -> ChargePaymentResponse {
+            preferences.append(challengePreference)
+            return try sendCharge()
+        }
         func chargeWithEncryptedCard(
             _ payload: String, browserData: BrowserData?, challengePreference: ChallengePreference?
-        ) async throws -> ChargePaymentResponse { try sendCharge() }
+        ) async throws -> ChargePaymentResponse {
+            preferences.append(challengePreference)
+            return try sendCharge()
+        }
         func completeBrowserData(_ browserData: BrowserData) async throws -> BrowserData { browserData }
         func getChargeState() async throws -> ChargePaymentResponse {
             chargeStateReads += 1
@@ -410,6 +418,19 @@ struct CheckoutViewModelTests {
         #expect(model.outcome?.isSuccess == true)
         #expect(model.outcome?.paymentId == "p1")
         #expect(!shop.sessions[0].closed)
+    }
+
+    /// The charge sends the challenge preference picked in the main menu, `.auto` unless one
+    /// was picked. Mirrors the Android demo's test.
+    @Test func theChargeSendsThePickedChallengePreference() async {
+        let shop = Shop()
+        let model = await openCheckout(shop)
+        DemoChallenge.shared.preference = .challengePreferred
+        defer { DemoChallenge.shared.preference = .auto }
+
+        await model.pay()
+
+        #expect(shop.sessions[0].preferences == [.challengePreferred])
     }
 
     /// A declined payment is over. The result stays on screen with the declined payment's number
