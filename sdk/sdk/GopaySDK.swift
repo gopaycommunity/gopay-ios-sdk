@@ -190,11 +190,18 @@ public class GopaySDK: @unchecked Sendable {
         /// ``GopaySDK/submitCardForm(formId:)`` before the card is validated, whatever the
         /// outcome, which is what the Android form does too.
         let submitAttempted: () -> Void
+        /// Hands the SDK the card the form shows and its validity to the host, for a form that is
+        /// registered again because the newer form under its ID left the screen.
+        let resync: () -> Void
     }
 
-    /// The handlers of every form on screen, keyed by form ID. Registered while a form is on
-    /// screen and guarded by ``cardFormDataLock`` alongside the data they belong to.
-    private var cardFormHandlers: [String: CardFormHandlers] = [:]
+    /// The handlers of every form on screen, keyed by form ID, in the order the forms registered:
+    /// the last one is the form registered under the ID, the one the SDK reads, and the ones
+    /// before it are forms the newer one covers. When the registered one leaves, the one under it
+    /// is registered again (see ``unregisterCardFormReset(formId:owner:)``). The Android
+    /// `CardFormStore` keeps the same order. Guarded by ``cardFormDataLock`` alongside the data
+    /// they belong to.
+    private var cardFormHandlers: [String: [CardFormHandlers]] = [:]
     /// The IDs a replaced form was warned about syncing under, once each, until a form registers
     /// under the ID again. Under ``cardFormDataLock``.
     private var warnedUnregisteredSyncs: Set<String> = []
@@ -765,23 +772,35 @@ public class GopaySDK: @unchecked Sendable {
 
     /// ``owner(of:)`` for the code that already holds ``cardFormDataLock``.
     private func registeredOwner(_ formId: String) -> AnyObject? {
-        cardFormHandlers[formId]?.owner
+        registeredHandlers(formId)?.owner
+    }
+
+    /// The handlers of the form registered under `formId`: the last one that registered and is
+    /// still alive. Under ``cardFormDataLock``.
+    private func registeredHandlers(_ formId: String) -> CardFormHandlers? {
+        cardFormHandlers[formId]?.last { $0.owner != nil }
     }
 
     /// Registers the wipe a live ``PaymentCardForm`` performs on its own fields, and what it does
     /// when a submit is attempted, on behalf of `owner`, the object the form keeps for its whole
-    /// life. A later registration under the same form ID replaces an earlier one.
+    /// life. A later registration under the same form ID covers an earlier one, which is
+    /// registered again when the later one leaves.
     internal func registerCardFormReset(
         _ reset: @escaping () -> Void,
         submitAttempted: @escaping () -> Void = {
             // A caller that registers no form has no flag to raise.
+        },
+        resync: @escaping () -> Void = {
+            // A caller that registers no form has nothing to hand back.
         },
         formId: String,
         owner: AnyObject
     ) {
         cardFormDataLock.lock()
         defer { cardFormDataLock.unlock() }
-        cardFormHandlers[formId] = CardFormHandlers(owner: owner, reset: reset, submitAttempted: submitAttempted)
+        var stack = (cardFormHandlers[formId] ?? []).filter { $0.owner != nil && $0.owner !== owner }
+        stack.append(CardFormHandlers(owner: owner, reset: reset, submitAttempted: submitAttempted, resync: resync))
+        cardFormHandlers[formId] = stack
         warnedUnregisteredSyncs.remove(formId)
     }
 
@@ -792,37 +811,41 @@ public class GopaySDK: @unchecked Sendable {
     internal func notifyCardFormSubmitAttempted(formId: String) {
         runOnMain { [self] in
             cardFormDataLock.lock()
-            let attempted = cardFormHandlers[formId]?.submitAttempted
+            let attempted = registeredHandlers(formId)?.submitAttempted
             cardFormDataLock.unlock()
             attempted?()
         }
     }
 
-    /// Drops the handlers and the card of a form that is leaving the screen, and runs its wipe,
-    /// when the form is still the one registered under its ID. A form that another one under the
-    /// same ID has already replaced takes nothing with it: the second form's handlers and card
-    /// stay, and the first one empties its own fields itself.
+    /// Drops the handlers and the card of a form that is leaving the screen, or moving to another
+    /// ID, when the form is still the one registered under its ID. A form that another one under
+    /// the same ID has already replaced takes nothing with it: the second form's handlers and
+    /// card stay. The SDK runs no wipe here: a form leaving the screen has already emptied its own
+    /// fields, and one that moves to another ID keeps them.
     ///
-    /// The wipe runs because the form's `@State` outlives the view whenever the hierarchy is only
-    /// detached rather than destroyed, an inactive tab being the common case: dropping the
-    /// handler without firing it would leave the PAN and the CVV sitting in that state with
-    /// nothing left able to reach them, ready for the next `onAppear` to sync them straight back
-    /// into the SDK.
-    ///
-    /// - Parameter wipesFields: `false` for a form that stays on screen under another ID: it
-    ///   registers again at once and syncs its card there, as the Android form does.
-    internal func unregisterCardFormReset(formId: String, owner: AnyObject, wipesFields: Bool = true) {
+    /// When the registered form leaves and an older form under the same ID is still on screen,
+    /// the older one is registered again: it hands the SDK the card it shows and the host its
+    /// validity. The Android SDK does the same.
+    internal func unregisterCardFormReset(formId: String, owner: AnyObject) {
         cardFormDataLock.lock()
-        guard let handlers = cardFormHandlers[formId], handlers.owner === owner else {
+        let stack = cardFormHandlers[formId] ?? []
+        guard let handlers = stack.last(where: { $0.owner != nil }), handlers.owner === owner else {
+            // A covered form leaving only leaves the order.
+            let rest = stack.filter { $0.owner != nil && $0.owner !== owner }
+            cardFormHandlers[formId] = rest.isEmpty ? nil : rest
             cardFormDataLock.unlock()
             return
         }
-        cardFormHandlers.removeValue(forKey: formId)
+        let rest = stack.filter { $0.owner != nil && $0.owner !== owner }
+        cardFormHandlers[formId] = rest.isEmpty ? nil : rest
         internalCardFormData.removeValue(forKey: formId)
         syncOrder.removeAll { $0 == formId }
+        // The form under it may sync again, and it is worth hearing again if it is replaced.
+        warnedUnregisteredSyncs.remove(formId)
+        let restored = rest.last
         cardFormDataLock.unlock()
-        if wipesFields {
-            runOnMain { handlers.reset() }
+        if let restored {
+            runOnMain { restored.resync() }
         }
     }
 
@@ -858,11 +881,13 @@ public class GopaySDK: @unchecked Sendable {
         if let id = formId {
             internalCardFormData.removeValue(forKey: id)
             syncOrder.removeAll { $0 == id }
-            resets = cardFormHandlers[id].map { [$0.reset] } ?? []
+            // Every form under the ID, the covered ones too: their fields still show a card,
+            // which they would hand back once registered again.
+            resets = (cardFormHandlers[id] ?? []).map(\.reset)
         } else {
             internalCardFormData.removeAll()
             syncOrder.removeAll()
-            resets = cardFormHandlers.values.map(\.reset)
+            resets = cardFormHandlers.values.flatMap { $0.map(\.reset) }
         }
         cardFormDataLock.unlock()
         // Run outside the lock: a wipe re-enters through the form's own bookkeeping.

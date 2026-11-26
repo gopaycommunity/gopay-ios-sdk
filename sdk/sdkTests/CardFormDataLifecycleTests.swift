@@ -238,10 +238,9 @@ extension SessionNetworkTests {
         withExtendedLifetime(form) {}
     }
 
-    @Test func unregisteringWipesTheFieldsAndDropsTheHandlerAndTheCard() async throws {
-        // The closure holds the form and with it the PAN, so dropping it without firing it would
-        // hand the card on rather than clear it. Firing it once is also all that happens: the
-        // handler and the SDK's copy are gone afterwards, so a later submit finds no card and
+    @Test func unregisteringDropsTheHandlerAndTheCard() async throws {
+        // The form empties its own fields before it unregisters, so the SDK runs no wipe here.
+        // The handler and the SDK's copy are gone afterwards, so a later submit finds no card and
         // cannot reach a view that has left.
         StubURLProtocol.reset { _ in (500, Data()) }
         let sdk = lifecycleSDK()
@@ -253,12 +252,12 @@ extension SessionNetworkTests {
 
         sdk.unregisterCardFormReset(formId: "f1", owner: owner)
         await drainMainQueue()
-        #expect(wipeCount.value == 1)
+        #expect(wipeCount.value == 0)
         #expect(sdk.internalCardFormData["f1"] == nil)
 
         await #expect(throws: GopaySDKError.self) { _ = try await sdk.submitCardForm(formId: "f1") }
         await drainMainQueue()
-        #expect(wipeCount.value == 1)
+        #expect(wipeCount.value == 0)
         #expect(StubURLProtocol.paths.isEmpty)
     }
 
@@ -295,33 +294,40 @@ extension SessionNetworkTests {
         // The second form leaving does take its own handlers with it.
         sdk.unregisterCardFormReset(formId: "shared", owner: second)
         await drainMainQueue()
-        #expect(secondWipes.value == 2)
+        #expect(secondWipes.value == 1)
         sdk.notifyCardFormSubmitAttempted(formId: "shared")
         await drainMainQueue()
         #expect(secondAttempts.value == 1)
     }
 
     /// The other order: the newer form, which took the registration over, leaves first. The older
-    /// one stays on screen without a registration, and whatever it is typed into after that never
-    /// reaches the SDK, so when it leaves too nothing of it is left behind, and a submit without
-    /// an ID finds no card. The Android `CardFormStore` keeps the same rule.
-    @Test func aNewerFormLeavingFirstLeavesNothingOfTheOlderFormInTheSDK() async {
+    /// one, still on screen, is registered again (GPMOB-177, R8): it is asked to hand its card
+    /// back, and what it is typed into reaches the SDK. When it leaves too, nothing of it is left
+    /// behind and a submit without an ID finds no card. The Android `CardFormStore` keeps the same
+    /// rule.
+    @Test func aNewerFormLeavingFirstRegistersTheOlderFormAgain() async {
         let sdk = lifecycleSDK()
         let older = CardFormOwner()
         let newer = CardFormOwner()
-        sdk.registerCardFormReset({}, formId: "shared", owner: older)
+        let resyncs = Locked(0)
+        sdk.registerCardFormReset({}, resync: { resyncs.value += 1 }, formId: "shared", owner: older)
         sdk.updateCardFormData(filledData(), formId: "shared", owner: older)
         sdk.registerCardFormReset({}, formId: "shared", owner: newer)
         sdk.updateCardFormData(GopayCardFormData(), formId: "shared", owner: newer)
 
         sdk.unregisterCardFormReset(formId: "shared", owner: newer)
+        await drainMainQueue()
+        #expect(resyncs.value == 1, "the older form is asked for its card")
+        #expect(sdk.owner(of: "shared") === older)
+        #expect(sdk.internalCardFormData["shared"] == nil, "nothing of the newer form stays")
         sdk.updateCardFormData(filledData(), formId: "shared", owner: older)
-        #expect(sdk.internalCardFormData["shared"] == nil)
-        #expect(sdk.mostRecentFormId == nil)
+        #expect(sdk.internalCardFormData["shared"]?.cardNumber == filledData().cardNumber)
+        #expect(sdk.mostRecentFormId == "shared")
 
         sdk.unregisterCardFormReset(formId: "shared", owner: older)
         await drainMainQueue()
         #expect(sdk.internalCardFormData.isEmpty)
+        #expect(resyncs.value == 1)
         do {
             _ = try await sdk.submitCardForm()
             Issue.record("expected noCardFormData")
@@ -330,6 +336,27 @@ extension SessionNetworkTests {
         } catch {
             Issue.record("expected a GopaySDKError, got \(error)")
         }
+    }
+
+    /// A covered form that leaves first only leaves the order: the registered one stays, and when
+    /// it leaves, nobody is asked for a card.
+    @Test func aCoveredFormLeavingFirstLeavesTheRegisteredOneAlone() async {
+        let sdk = lifecycleSDK()
+        let older = CardFormOwner()
+        let newer = CardFormOwner()
+        let resyncs = Locked(0)
+        sdk.registerCardFormReset({}, resync: { resyncs.value += 1 }, formId: "covered", owner: older)
+        sdk.registerCardFormReset({}, resync: { resyncs.value += 1 }, formId: "covered", owner: newer)
+        sdk.updateCardFormData(filledData(), formId: "covered", owner: newer)
+
+        sdk.unregisterCardFormReset(formId: "covered", owner: older)
+        #expect(sdk.owner(of: "covered") === newer)
+        #expect(sdk.internalCardFormData["covered"]?.cardNumber == filledData().cardNumber)
+
+        sdk.unregisterCardFormReset(formId: "covered", owner: newer)
+        await drainMainQueue()
+        #expect(resyncs.value == 0)
+        #expect(sdk.owner(of: "covered") == nil)
     }
 
     /// A form another one under the same ID has replaced writes nothing: not over the registered

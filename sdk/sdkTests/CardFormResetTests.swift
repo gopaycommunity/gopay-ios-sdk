@@ -286,6 +286,71 @@ struct CardFormResetTests {
         #expect(attempted.value == false)
     }
 
+    /// R8: when the newer of two forms under one ID leaves, the older one is read again, with
+    /// what it shows, and what is typed into it reaches the SDK. Fails while the older form stays
+    /// ignored until it appears again.
+    @Test func theOlderFormIsReadAgainWhenTheNewerOneLeaves() async throws {
+        GopaySDK.shared.clearCardFormData()
+        func stored() -> GopayCardFormData? { GopaySDK.shared.internalCardFormData["r8-restore"] }
+        let validity = Box(false)
+        let older = try await host(PaymentCardForm(isValid: validity.binding, formId: "r8-restore"))
+        defer { older.isHidden = true }
+        for (field, text) in zip(textFields(in: older), ["4444444444444448", "1230", "123"]) {
+            type(text, into: field)
+        }
+        #expect(await settle(until: stored()?.isValid == true && validity.value == true))
+
+        let newer = try await host(PaymentCardForm(isValid: validity.binding, formId: "r8-restore"))
+        #expect(await settle(until: stored()?.isEmpty == true), "the newer form is read")
+        newer.rootViewController = nil
+        newer.isHidden = true
+
+        #expect(await settle(until: stored()?.isValid == true), "the older form's card is read again")
+        #expect(await settle(until: validity.value == true), "and its validity published")
+        #expect(GopaySDK.shared.owner(of: "r8-restore") != nil)
+
+        type("4", into: textFields(in: older)[2])
+        #expect(textFields(in: older)[2].text?.count == 3, "the CVV is full, nothing more is taken")
+        GopaySDK.shared.clearCardFormData(formId: "r8-restore")
+        #expect(await settle(until: validity.value == false && textFields(in: older)[0].text?.isEmpty == true))
+        type("4444", into: textFields(in: older)[0])
+        #expect(await settle(until: stored()?.cardNumber == "4444"), "edits reach the SDK again")
+    }
+
+    /// U4: a form without a `submitAttempted` binding that is read again lowers its own flag, as
+    /// the leaving form lowered the host's: the errors its submit showed go. Fails while the
+    /// restored form keeps its flag up.
+    @Test func theOlderFormReadAgainLowersItsOwnFlag() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let older = try await host(PaymentCardForm(validation: .onSubmit, formId: "u4-flag"))
+        defer { older.isHidden = true }
+        let withoutErrors = formHeight(in: older)
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "u4-flag")
+        #expect(await settle(until: formHeight(in: older) > withoutErrors), "the submit shows the errors")
+
+        let newer = try await host(PaymentCardForm(validation: .onSubmit, formId: "u4-flag"))
+        newer.rootViewController = nil
+        newer.isHidden = true
+
+        #expect(await settle(until: formHeight(in: older) == withoutErrors), "read again, without errors")
+    }
+
+    /// A covered form's fields show a card too, so a clear empties them as well: registered again
+    /// later, the form has no card to hand back.
+    @Test func aClearEmptiesTheCoveredFormToo() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let older = try await host(PaymentCardForm(formId: "r8-clear"))
+        defer { older.isHidden = true }
+        type("4444", into: textFields(in: older)[0])
+        await settle(until: GopaySDK.shared.internalCardFormData["r8-clear"]?.cardNumber == "4444")
+        let newer = try await host(PaymentCardForm(formId: "r8-clear"))
+        defer { newer.isHidden = true }
+
+        GopaySDK.shared.clearCardFormData(formId: "r8-clear")
+
+        #expect(await settle(until: textFields(in: older)[0].text?.isEmpty == true))
+    }
+
     // MARK: A new ID while on screen
 
     /// A host hands the form another ID while it stays on screen, one per payment for instance.
@@ -336,6 +401,28 @@ struct CardFormResetTests {
         #expect(GopaySDK.shared.internalCardFormData["reset-gone-first"] == nil)
         #expect(GopaySDK.shared.owner(of: "reset-gone-first") == nil)
         #expect(GopaySDK.shared.internalCardFormData["reset-gone-second"] == nil)
+    }
+
+    /// Item 5 of the third round: a form handed a new ID and taken off the screen in the same
+    /// update still leaves the host's validity `false`. A guard against regressions only: in this
+    /// order SwiftUI moves the registration to the new ID before the form leaves, so the test
+    /// passes without the form checking the ID it registered under too.
+    @Test func aFormLeavingAsItsIdChangesLeavesTheValidityFalse() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = FormIdHost()
+        host.id = "valid-gone-first"
+        let validity = Box(false)
+        let window = try await self.host(FormIdValidityHostView(host: host, validity: validity))
+        defer { window.isHidden = true }
+        for (field, text) in zip(textFields(in: window), ["4444444444444448", "1230", "123"]) {
+            type(text, into: field)
+        }
+        #expect(await settle(until: validity.value == true))
+
+        host.id = "valid-gone-second"
+        host.isShown = false
+
+        #expect(await settle(until: validity.value == false))
     }
 
     // MARK: The submit switches `.onSubmit` on
@@ -423,6 +510,16 @@ private struct InputsHostView: View {
     var body: some View {
         if host.isShown {
             PaymentCardForm(validation: host.validation, submitAttempted: host.attempted, formId: formId)
+        }
+    }
+}
+
+private struct FormIdValidityHostView: View {
+    @ObservedObject var host: FormIdHost
+    let validity: Box<Bool>
+    var body: some View {
+        if host.isShown {
+            PaymentCardForm(isValid: validity.binding, formId: host.id)
         }
     }
 }

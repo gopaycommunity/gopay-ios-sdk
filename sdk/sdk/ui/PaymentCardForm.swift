@@ -193,7 +193,7 @@ public struct PaymentCardForm: View {
     @State private var autoFormId = UUID().uuidString
     /// The token this form registers its handlers under, one object for the form's whole life,
     /// so the SDK can tell two forms under the same ID apart (see
-    /// ``GopaySDK/unregisterCardFormReset(formId:owner:wipesFields:)``).
+    /// ``GopaySDK/unregisterCardFormReset(formId:owner:)``).
     @State private var owner = CardFormOwner()
     /// The ID the form is registered under while it is on screen, `nil` while it is not. Kept to
     /// notice the host handing the form another ID, e.g. one per payment.
@@ -693,7 +693,7 @@ public struct PaymentCardForm: View {
         // its card over itself, as the Android form does. `onChange` needs iOS 14.
         .onReceive(Just(formId)) { newId in
             guard let oldId = registeredFormId, oldId != newId else { return }
-            GopaySDK.shared.unregisterCardFormReset(formId: oldId, owner: owner, wipesFields: false)
+            GopaySDK.shared.unregisterCardFormReset(formId: oldId, owner: owner)
             register(under: newId)
         }
         .onDisappear {
@@ -703,13 +703,11 @@ public struct PaymentCardForm: View {
             // case, so leaving the digits in place would keep the card in memory indefinitely and
             // `onAppear` would sync them straight back into the SDK.
             //
-            // The SDK drops this form's handlers and card, and runs the wipe, only while this form
-            // is the one registered under its ID. When another form under the same ID has taken
-            // over, as a navigation transition or a `key()` churn produces, that form's card stays
-            // in the SDK and this one empties its own fields itself; it wrote nothing to the SDK
-            // since it was replaced, so nothing of it is left there. `onDisappear` is on the main
-            // thread, where the wipe runs synchronously, so the second call finds nothing to do
-            // in the first case and does the whole job in the second.
+            // The form empties its own fields here, and the SDK then drops its handlers and card,
+            // only while this form is the one registered under its ID. When another form under the
+            // same ID has taken over, as a navigation transition or a `key()` churn produces, that
+            // form's card stays in the SDK; this one wrote nothing to the SDK since it was
+            // replaced, so nothing of it is left there.
             //
             // The telemetry goes first, so its summary describes the form as the customer left
             // it rather than as the wipe leaves it.
@@ -717,16 +715,15 @@ public struct PaymentCardForm: View {
             // The ID the form is registered under, which is `formId` unless a new one arrived and
             // the form left before it moved over.
             let leavingId = registeredFormId ?? formId
-            // Read before the unregistration: the form that was registered leaves the bindings
-            // behind it invalid and with no submit attempted; one that was replaced leaves both
-            // to the other form, which shares them.
+            // Before the unregistration: the form that was registered leaves the bindings behind
+            // it invalid, then with no submit attempted, in that order as on Android; one that
+            // was replaced leaves both to the other form, which shares them. Then the SDK drops
+            // this form, and an older form under the same ID that is still on screen publishes
+            // its own validity after this.
             let wasRegistered = GopaySDK.shared.owner(of: leavingId) === owner
+            resetFields(keepsHostSubmitAttempted: !wasRegistered)
             GopaySDK.shared.unregisterCardFormReset(formId: leavingId, owner: owner)
             registeredFormId = nil
-            resetFields(keepsHostSubmitAttempted: !wasRegistered)
-            if wasRegistered {
-                isValid = false
-            }
         }
     }
     
@@ -773,9 +770,25 @@ public struct PaymentCardForm: View {
     /// fields once it has turned them into a JWE, and tells the form when a submit is asked for.
     private func register(under id: String) {
         GopaySDK.shared.registerCardFormReset(
-            { resetFields() }, submitAttempted: markSubmitAttempted, formId: id, owner: owner
+            { resetFields() },
+            submitAttempted: markSubmitAttempted,
+            resync: { resync(under: id) },
+            formId: id,
+            owner: owner
         )
         registeredFormId = id
+        GopaySDK.shared.updateCardFormData(data, formId: id, owner: owner)
+        updateValidationBinding()
+    }
+
+    /// What a form covered by a newer one under the same ID does when that one leaves and the SDK
+    /// registers it again: hands over the card it shows and publishes its validity. Its own
+    /// `submitAttempted` goes down, as the host's shared one did as the newer form left; a host
+    /// that drives the flag decides it itself. The Android form does the same.
+    private func resync(under id: String) {
+        if current.hostSubmitAttempted == nil {
+            ownSubmitAttempted = false
+        }
         GopaySDK.shared.updateCardFormData(data, formId: id, owner: owner)
         updateValidationBinding()
     }
@@ -800,7 +813,9 @@ public struct PaymentCardForm: View {
 
     /// Whether this form is the one registered under its ID.
     private var isRegistered: Bool {
-        GopaySDK.shared.owner(of: formId) === owner
+        // The ID it registered under: a form handed a new ID and leaving in the same update has
+        // not moved over, and must still report itself invalid under the old one.
+        GopaySDK.shared.owner(of: registeredFormId ?? formId) === owner
     }
 
     /// Notes a field losing the focus as left by the customer, for the `.live` mode: when they had
@@ -850,13 +865,14 @@ public struct PaymentCardForm: View {
         cardNumberWasLeft = false
         expirationWasLeft = false
         cvvWasLeft = false
+        // The validity first, then the flag, the order the host hears them in on Android too.
+        updateValidationBinding()
         if keepsHostSubmitAttempted {
             ownSubmitAttempted = false
         } else {
             submitAttempted = false
         }
         focusedField = nil
-        updateValidationBinding()
         GopaySDK.shared.telemetry.cardFormCleared(owner: owner)
     }
 

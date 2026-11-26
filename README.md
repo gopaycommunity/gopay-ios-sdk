@@ -800,8 +800,10 @@ let jwe = try await GopaySDK.shared.encryptCardData(
 pass the same `formId` to `submitCardForm(formId:)`). This is the card form model both SDKs share
 since 2.2: the form holds the card under its `formId`, `GopaySDK.shared.submitCardForm(formId:)`
 turns it into a JWE and `clearCardFormData(formId:)` drops it, with the same three `validation`
-modes on both platforms. Keep one live form per `formId`: of two on screen under the same ID, only
-the one that appeared last is read, so a sheet over a screen with a form needs its own ID.
+modes on both platforms. Keep one live form per `formId`. Of two forms on screen under the same
+ID, the one that appeared last is read and writes `isValid`; the other one is ignored while it is
+covered. When the last one leaves, the one under it is read again, with what it shows. A sheet
+over a screen with a form still needs its own ID if both forms should be usable at once.
 
 **The form accepts Visa, Visa Electron, Mastercard and Maestro.** A card number of any other
 brand is refused like a number that fails the Luhn check: the form shows the same error at the
@@ -1352,6 +1354,9 @@ otherwise.
 - **A submit raises `submitAttempted` in the `.hidden` mode too.** The form shows nothing, but a
   host that passes the binding hears `true`. A form the host stops driving carries on from the
   last value it showed.
+- **The older of two forms under one `formId` is read again when the newer one leaves.** It
+  hands the SDK the card it shows and publishes its validity; until now it was ignored until it
+  appeared again. A clear empties the covered form too.
 
 ---
 
@@ -1430,8 +1435,9 @@ Nothing was removed or renamed, but a few behaviours moved, and an integration w
   and the wallet calls included, and a token that arrives after `close()` is not kept.
   `handle3dsVerification` still runs.
 - One live form per `formId`. Of two forms on screen under the same ID, only the one that
-  appeared last syncs its card to the SDK and writes `isValid`; the other one is ignored until it
-  appears again. Sharing one `formId` between a screen and a sheet over it is not supported. A
+  appeared last syncs its card to the SDK and writes `isValid`; the other one is ignored while it
+  is covered (since 3.2 it is read again once the newer one leaves). Sharing one `formId` between
+  a screen and a sheet over it is not supported. A
   form handed a new `formId` while on screen moves its registration and its card to the new ID.
 - `submitCardForm()` without a `formId` reads the form on screen that synced last, as on Android.
 - The public models, errors and options are `Sendable`, so a Swift 6 app calls the SDK from its
