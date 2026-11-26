@@ -1063,6 +1063,9 @@ public class GopaySDK: @unchecked Sendable {
     /// SDK's copy of them — otherwise clearing on the host's behalf would leave the card the user
     /// can still see, and the form's next appearance would sync it straight back in.
     ///
+    /// Needs no configuration: called before ``initialize(with:)`` it empties the forms on screen
+    /// all the same, as on Android since 3.2.
+    ///
     /// - Parameter formId: The form to clear. When `nil`, clears every stored form.
     public func clearCardFormData(formId: String? = nil) {
         let wipes = takeCardFormData(formId: formId)

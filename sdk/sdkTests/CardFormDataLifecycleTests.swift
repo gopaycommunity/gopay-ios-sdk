@@ -465,6 +465,28 @@ extension SessionNetworkTests {
         }
     }
 
+    /// R5: `clearCardFormData` needs no configuration. Before `initialize` it empties the forms
+    /// on screen and the SDK's copy, and throws nothing, as on Android since 3.2.
+    @Test func clearingBeforeInitializeEmptiesTheForms() async {
+        let sdk = GopaySDK()
+        #expect(sdk.config == nil)
+        let wiped = Locked(0)
+        let owner = CardFormOwner()
+        sdk.registerCardFormReset({ wiped.value += 1 }, formId: "before-init", owner: owner)
+        sdk.updateCardFormData(filledData(), formId: "before-init", owner: owner)
+
+        sdk.clearCardFormData(formId: "before-init")
+        await drainMainQueue()
+        #expect(sdk.internalCardFormData.isEmpty)
+        #expect(wiped.value == 1)
+
+        sdk.updateCardFormData(filledData(), formId: "before-init", owner: owner)
+        sdk.clearCardFormData()
+        await drainMainQueue()
+        #expect(sdk.internalCardFormData.isEmpty)
+        #expect(wiped.value == 2)
+    }
+
     @Test func clearingEveryFormWipesEveryFieldOnScreen() async {
         // Documented as the call for "the user abandoned checkout while the form stayed up", so
         // it has to reach the fields too, not just the SDK's copy.

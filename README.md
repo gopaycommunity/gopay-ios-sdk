@@ -852,8 +852,8 @@ The gateway accepts each JWE **once** and its payload expires 10 minutes after c
 a failed charge, have the user confirm the card again. A charge that never reached the gateway did
 not use the JWE, see [After a network error](#after-a-network-error). To wipe
 the data early — e.g. when the user abandons checkout while the form is still on screen — call
-`GopaySDK.shared.clearCardFormData()`, which empties the visible fields as well. Discard the JWE
-once your backend has tokenized it.
+`GopaySDK.shared.clearCardFormData()`, which empties the visible fields as well. It works before
+`initialize` too, on both platforms. Discard the JWE once your backend has tokenized it.
 
 Every encryption fetches the merchant's public key afresh from `GET /cards/public-key`, and the
 payload's 10 minutes run on the gateway's clock, read from that response's `Date` header, so a
