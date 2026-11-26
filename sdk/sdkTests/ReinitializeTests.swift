@@ -343,6 +343,8 @@ extension GopayLocalesTests {
         #expect(old.telemetry.attachedPayments.isEmpty)
         retireGate.open()
         await sdk.closeAllPaymentSessions()
+        // The init upload is asynchronous: wait for it to land, then compare the whole list.
+        #expect(await settle(until: navigations(old).contains("init")))
         #expect(navigations(old) == ["init"], "no navigate and no leave: it closed before it started")
         let session = try await sdk.startPaymentSession(paymentId: "p1", paymentSecret: "s")
         #expect(await sdk.getPaymentSession("p1") === session)
