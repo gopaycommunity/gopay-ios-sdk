@@ -30,9 +30,6 @@ enum GopaySDKErrors {
     /// JWE CEK encryption failed.
     static let jweCEKEncryptionFailed = "Failed to encrypt content encryption key."
 
-    /// JWE AES-GCM not available.
-    static let jweAESGCMNotAvailable = "AES-GCM encryption requires iOS 13.0 or later."
-
     /// JWE nonce creation failed.
     static let jweNonceCreationFailed = "Failed to create nonce."
 

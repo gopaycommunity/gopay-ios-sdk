@@ -120,20 +120,9 @@ struct JweUtils {
     
     // MARK: - Private Methods
     
-    /// Encrypts data using AES-256-GCM with AAD (Additional Authenticated Data).
+    /// Encrypts data using AES-256-GCM with AAD (Additional Authenticated Data), through
+    /// CryptoKit, which every iOS the SDK supports (13 and later) has.
     private static func aes256GCMEncrypt(data: Data, key: Data, iv: Data, aad: Data) -> Result<(ciphertext: Data, tag: Data), Error> {
-        // Use CryptoKit for proper AES-GCM encryption (iOS 13+)
-        if #available(iOS 13.0, *) {
-            return aes256GCMEncryptCryptoKit(data: data, key: key, iv: iv, aad: aad)
-        }
-        
-        // Fallback: return error for older iOS versions
-        return .failure(encryptionError(GopaySDKErrors.jweAESGCMNotAvailable))
-    }
-    
-    /// AES-256-GCM encryption using CryptoKit (iOS 13+) with AAD support.
-    @available(iOS 13.0, *)
-    private static func aes256GCMEncryptCryptoKit(data: Data, key: Data, iv: Data, aad: Data) -> Result<(ciphertext: Data, tag: Data), Error> {
         guard key.count == 32 else {
             return .failure(encryptionError(GopaySDKErrors.jweInvalidKeySize))
         }
@@ -274,17 +263,10 @@ struct JweUtils {
             kSecAttrIsPermanent as String: false
         ]
         
-        var error: Unmanaged<CFError>?
-        guard let secKey = SecKeyCreateWithData(outerSequence as CFData, keyDict as CFDictionary, &error) else {
-            // If SubjectPublicKeyInfo fails, try RSAPublicKey format directly
-            let keyDict2: [String: Any] = [
-                kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
-                kSecAttrKeyClass as String: kSecAttrKeyClassPublic,
-                kSecAttrKeySizeInBits as String: modulus.count * 8,
-                kSecAttrIsPermanent as String: false
-            ]
-            var error2: Unmanaged<CFError>?
-            return SecKeyCreateWithData(rsaPublicKeySequence as CFData, keyDict2 as CFDictionary, &error2)
+        guard let secKey = SecKeyCreateWithData(outerSequence as CFData, keyDict as CFDictionary, nil) else {
+            // If SubjectPublicKeyInfo fails, try the RSAPublicKey format directly, with the same
+            // attributes.
+            return SecKeyCreateWithData(rsaPublicKeySequence as CFData, keyDict as CFDictionary, nil)
         }
         
         return secKey
