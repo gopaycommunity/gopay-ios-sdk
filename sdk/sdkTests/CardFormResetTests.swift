@@ -93,6 +93,62 @@ struct CardFormResetTests {
         #expect(attempted.value == false)
     }
 
+    // MARK: Parameters changed on screen (R10)
+
+    /// A `submitAttempted` binding handed to a form already on screen is the one the SDK raises
+    /// on a submit: the form's handlers read the parameters it has now, not those it appeared
+    /// with. Fails while the handler keeps the binding of the first render.
+    @Test func aBindingPassedToAFormOnScreenIsRaisedByASubmit() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = InputsHost()
+        let window = try await self.host(InputsHostView(host: host, formId: "r10-raise"))
+        defer { window.isHidden = true }
+
+        let attempted = Box(false)
+        host.validation = .onSubmit
+        host.attempted = attempted.binding
+        await drainMainQueue(laidOut: window)
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "r10-raise")
+
+        #expect(await settle(until: attempted.value == true))
+    }
+
+    /// The same for the wipe: `clearCardFormData` lowers the binding the form has now.
+    @Test func aBindingPassedToAFormOnScreenIsLoweredByAClear() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = InputsHost()
+        let window = try await self.host(InputsHostView(host: host, formId: "r10-lower"))
+        defer { window.isHidden = true }
+
+        let attempted = Box(true)
+        host.validation = .onSubmit
+        host.attempted = attempted.binding
+        await drainMainQueue(laidOut: window)
+        GopaySDK.shared.clearCardFormData(formId: "r10-lower")
+
+        #expect(await settle(until: attempted.value == false))
+    }
+
+    /// `validation` changed to `.onSubmit` on screen shows the errors a submit asks for, and the
+    /// change keeps the card and the registration.
+    @Test func aValidationChangedOnScreenShowsTheErrorsOfASubmit() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let host = InputsHost()
+        let window = try await self.host(InputsHostView(host: host, formId: "r10-validation"))
+        defer { window.isHidden = true }
+        type("4444", into: textFields(in: window)[0])
+        await settle(until: GopaySDK.shared.internalCardFormData["r10-validation"]?.cardNumber == "4444")
+        let before = formHeight(in: window)
+
+        host.validation = .onSubmit
+        await drainMainQueue(laidOut: window)
+        #expect(GopaySDK.shared.internalCardFormData["r10-validation"]?.cardNumber == "4444", "the card stays")
+        GopaySDK.shared.notifyCardFormSubmitAttempted(formId: "r10-validation")
+
+        #expect(await settle(until: formHeight(in: window) > before), "the errors show")
+        #expect(textFields(in: window)[0].text == "4444")
+    }
+
     // MARK: Two forms under one ID
 
     /// Two forms under the same ID share the host's binding, as a navigation transition or a
@@ -292,6 +348,24 @@ private struct FormIdHostView: View {
     var body: some View {
         if host.isShown {
             PaymentCardForm(formId: host.id)
+        }
+    }
+}
+
+/// The form parameters a test changes while the form is on screen.
+@MainActor
+private final class InputsHost: ObservableObject {
+    @Published var validation: PaymentCardFormValidationDisplay = .hidden
+    @Published var attempted: Binding<Bool>?
+    @Published var isShown = true
+}
+
+private struct InputsHostView: View {
+    @ObservedObject var host: InputsHost
+    let formId: String
+    var body: some View {
+        if host.isShown {
+            PaymentCardForm(validation: host.validation, submitAttempted: host.attempted, formId: formId)
         }
     }
 }

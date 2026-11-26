@@ -243,14 +243,21 @@ public struct PaymentCardForm: View {
     /// host passed no `submitAttempted` binding. See ``submitAttempted``.
     @State private var ownSubmitAttempted: Bool = false
 
+    /// The parameters the host passes now, for what the SDK tells the form later. The handlers the
+    /// form registers on appear outlive the value of the form they were made from, so they read
+    /// `validation` and the `submitAttempted` binding here rather than from that value, and a
+    /// change on a form on screen reaches them without a new registration. The Android form reads
+    /// the same through `rememberUpdatedState`.
+    @State private var current = CurrentInputs()
+
     /// Whether a submit was attempted since the fields were last emptied: the host's binding when
     /// it passed one, the form's own state otherwise. `.onSubmit` shows every invalid field while
     /// it is `true`, `.live` flags every edited field.
     private var submitAttempted: Bool {
         get { hostSubmitAttempted?.wrappedValue ?? ownSubmitAttempted }
         nonmutating set {
-            if let hostSubmitAttempted {
-                if hostSubmitAttempted.wrappedValue != newValue { hostSubmitAttempted.wrappedValue = newValue }
+            if let host = current.hostSubmitAttempted {
+                if host.wrappedValue != newValue { host.wrappedValue = newValue }
             } else {
                 ownSubmitAttempted = newValue
             }
@@ -515,6 +522,8 @@ public struct PaymentCardForm: View {
     }
 
     public var body: some View {
+        // Not state: writing it does not invalidate the view, it only keeps the handlers current.
+        let _ = current.take(validation: validation, hostSubmitAttempted: hostSubmitAttempted)
         VStack(spacing: groupSpacing) {
             // Card number input (first row)
             field(
@@ -863,7 +872,7 @@ public struct PaymentCardForm: View {
     /// modes the errors of every invalid field show from now on, until the fields are emptied
     /// again; `.live` still leaves an empty field alone. `.hidden` has nothing to reveal.
     private func markSubmitAttempted() {
-        switch validation {
+        switch current.validation {
         case .onSubmit, .live:
             submitAttempted = true
         case .hidden:
@@ -911,6 +920,21 @@ struct PaymentCardForm_Previews: PreviewProvider {
 }
 #endif
 
+
+// MARK: - Current inputs
+
+/// The `validation` and `submitAttempted` binding a ``PaymentCardForm`` was last rendered with,
+/// held by reference for the handlers the form registered with the SDK. Main thread only, like the
+/// form itself.
+private final class CurrentInputs {
+    private(set) var validation: PaymentCardFormValidationDisplay = .hidden
+    private(set) var hostSubmitAttempted: Binding<Bool>?
+
+    func take(validation: PaymentCardFormValidationDisplay, hostSubmitAttempted: Binding<Bool>?) {
+        self.validation = validation
+        self.hostSubmitAttempted = hostSubmitAttempted
+    }
+}
 
 // MARK: - Row layout
 

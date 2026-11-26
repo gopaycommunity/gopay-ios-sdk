@@ -1338,6 +1338,9 @@ otherwise.
   `startPaymentSession` asks for the existing session before the token request, so the second
   start sends nothing, and a wrong secret or a missing network no longer turn the answer into
   another error.
+- **`validation` and the `submitAttempted` binding changed on a form on screen reach the SDK.**
+  A submit raises and a clear lowers the binding the form has now, with the `validation` it has
+  now; until now they kept those the form appeared with. The Android form already did this.
 
 ---
 
