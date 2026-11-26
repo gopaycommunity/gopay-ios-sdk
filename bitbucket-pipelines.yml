@@ -11,7 +11,28 @@ definitions:
               script:
                   - export REPO_URL=https://gopay-release-bot:$BITBUCKET_BOT_PUSH_TOKEN@bitbucket.org/$BITBUCKET_REPO_FULL_NAME.git
                   - git remote set-url origin "$REPO_URL"
-                  - npx -p semantic-release -p @semantic-release/changelog -p @semantic-release/git -p @semantic-release/exec semantic-release --repository-url $REPO_URL
+                  # Pinned to what released 3.1.1 (20. 11. 2026, 12:45 UTC), the same set as the
+                  # Android pipeline. semantic-release, changelog, git and exec are the versions in
+                  # the log of that release; the analyzer, notes, npm and github plugins, the angular
+                  # preset and the changelog writer, parser and filter are what semantic-release
+                  # 25.0.9 resolved to at that time in node:22. Unpinned, npx takes the newest of
+                  # each, which can change the version number or the notes of a release without a
+                  # commit here.
+                  - >-
+                    npx
+                    -p semantic-release@25.0.9
+                    -p @semantic-release/commit-analyzer@13.0.1
+                    -p @semantic-release/release-notes-generator@14.1.1
+                    -p @semantic-release/npm@13.2.0
+                    -p @semantic-release/github@12.0.11
+                    -p conventional-changelog-angular@8.3.1
+                    -p conventional-changelog-writer@8.4.0
+                    -p conventional-commits-parser@6.4.0
+                    -p conventional-commits-filter@5.0.0
+                    -p @semantic-release/changelog@7.0.0
+                    -p @semantic-release/git@11.0.1
+                    -p @semantic-release/exec@7.1.0
+                    semantic-release --repository-url $REPO_URL
         - step: &github-sync
               name: Sync to GitHub
               clone:
