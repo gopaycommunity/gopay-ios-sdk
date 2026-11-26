@@ -338,6 +338,54 @@ extension SessionNetworkTests {
         }
     }
 
+    /// Item 4 of the third round: while the wipe of a clear waits for the main thread, the newer
+    /// of two forms under the ID leaves and the older one, registered again, hands its card back.
+    /// The wipe empties the fields; the SDK's copy is dropped again with it, so no card is left.
+    /// The newer form's own wipe plays the leaving here, which runs it in the same main-thread
+    /// turn, just before the drop. Fails while the copy is dropped only before the wipe.
+    @Test func aCardHandedBackWhileAClearWaitsIsDroppedWithTheWipe() async {
+        let sdk = lifecycleSDK()
+        let older = CardFormOwner()
+        let newer = CardFormOwner()
+        sdk.registerCardFormReset({}, resync: {
+            sdk.updateCardFormData(self.filledData(), formId: "handed-back", owner: older)
+        }, formId: "handed-back", owner: older)
+        sdk.registerCardFormReset({
+            sdk.unregisterCardFormReset(formId: "handed-back", owner: newer)
+        }, formId: "handed-back", owner: newer)
+        sdk.updateCardFormData(filledData(), formId: "handed-back", owner: newer)
+
+        await Task.detached { sdk.clearCardFormData(formId: "handed-back") }.value
+        await drainMainQueue()
+
+        #expect(sdk.owner(of: "handed-back") === older, "the older form is read again")
+        #expect(sdk.internalCardFormData["handed-back"] == nil, "and what it handed back is dropped")
+    }
+
+    /// A form that registers under the ID while a clear waits for the main thread is emptied by
+    /// that clear too, not only dropped from the SDK. The registration is played by the wipe of
+    /// the form that was there, which runs it in the same main-thread turn. Fails while the main
+    /// thread runs only the wipes taken before.
+    @Test func aFormRegisteredWhileAClearWaitsIsEmptiedToo() async {
+        let sdk = lifecycleSDK()
+        let first = CardFormOwner()
+        let late = CardFormOwner()
+        let lateWipes = Locked(0)
+        let registeredLate = Locked(false)
+        sdk.registerCardFormReset({
+            guard !registeredLate.value else { return }
+            registeredLate.value = true
+            sdk.registerCardFormReset({ lateWipes.value += 1 }, formId: "late", owner: late)
+            sdk.updateCardFormData(self.filledData(), formId: "late", owner: late)
+        }, formId: "late", owner: first)
+
+        await Task.detached { sdk.clearCardFormData(formId: "late") }.value
+        await drainMainQueue()
+
+        #expect(lateWipes.value >= 1, "the late form's fields are emptied")
+        #expect(sdk.internalCardFormData["late"] == nil, "and its card dropped")
+    }
+
     /// A covered form that leaves first only leaves the order: the registered one stays, and when
     /// it leaves, nobody is asked for a card.
     @Test func aCoveredFormLeavingFirstLeavesTheRegisteredOneAlone() async {

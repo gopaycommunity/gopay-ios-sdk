@@ -118,6 +118,10 @@ struct FormattedTextField: UIViewRepresentable {
     /// `isFocused` says. The card form sets it while the screen is captured, when its cover hides
     /// the field but would not hide the keyboard.
     var refusesInput: Bool = false
+    /// Asked on every edit: while it answers `true` the field refuses the edit, typed, pasted or
+    /// autofilled, and keeps the focus and the keyboard. The card form answers it from the SDK
+    /// while a submit for the form runs, so the card the JWE is made from is the card on screen.
+    var isReadOnly: () -> Bool = { false }
     /// Whether this field should currently hold the keyboard focus. Setting this from the
     /// host view (e.g. after the previous field fills with a valid value) moves focus here;
     /// `onFocusChange` reports back when focus changes for other reasons (the user tapping in).
@@ -216,6 +220,7 @@ struct FormattedTextField: UIViewRepresentable {
         init(_ parent: FormattedTextField) { self.parent = parent }
 
         func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            guard !parent.isReadOnly() else { return false }
             let currentText = textField.text ?? ""
             guard var editedRange = Range(range, in: currentText) else { return false }
 

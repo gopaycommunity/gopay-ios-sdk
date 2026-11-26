@@ -559,6 +559,7 @@ public struct PaymentCardForm: View {
                     accessibilityLabel: hiddenLabel(localeStrings.panLabel),
                     textContentType: cardNumberContentType,
                     refusesInput: refusesInput,
+                    isReadOnly: isSubmitting,
                     isFocused: focusedField == .cardNumber,
                     handsFocusToAnotherField: handsFocusToAnotherField(from: .cardNumber),
                     onFocusChange: { isFocused in
@@ -605,6 +606,7 @@ public struct PaymentCardForm: View {
                         accessibilityLabel: hiddenLabel(localeStrings.expLabel),
                         textContentType: expirationContentType,
                         refusesInput: refusesInput,
+                        isReadOnly: isSubmitting,
                         isFocused: focusedField == .expiration,
                         handsFocusToAnotherField: handsFocusToAnotherField(from: .expiration),
                         onFocusChange: { isFocused in
@@ -650,6 +652,7 @@ public struct PaymentCardForm: View {
                         accessibilityLabel: hiddenLabel(localeStrings.cvvLabel),
                         isSecure: true,
                         refusesInput: refusesInput,
+                        isReadOnly: isSubmitting,
                         isFocused: focusedField == .cvv,
                         handsFocusToAnotherField: handsFocusToAnotherField(from: .cvv),
                         onFocusChange: { isFocused in
@@ -809,6 +812,14 @@ public struct PaymentCardForm: View {
         } else if focusedField == field {
             focusedField = nil
         }
+    }
+
+    /// Whether a submit for this form is running: its fields are read-only until it ends, so
+    /// the JWE is made from the card the user sees. Asked of the SDK on every edit rather than
+    /// told to the form, so no edit slips in between the submit reading the card and the form
+    /// hearing of it.
+    private func isSubmitting() -> Bool {
+        GopaySDK.shared.isSubmitting(formId: registeredFormId ?? formId)
     }
 
     /// Whether this form is the one registered under its ID.

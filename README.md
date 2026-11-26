@@ -835,6 +835,19 @@ rather than charging again. The emptied form is not an invitation to type the ca
 card cannot be shown again: the SDK keeps no copy of it. A failed encryption leaves everything as
 the user typed it, since nothing has been authorized yet.
 
+**One submit per form at a time.** While `submitCardForm()` or `submitCardFormWithMetadata()`
+runs for a form, the form's fields are read-only, so the JWE is made from the card the user
+sees. A second call for the same form in that time does not encrypt again: it waits for the
+first and gets its result, the same JWE or the same error. A `submitCardFormWithMetadata()` that
+joins a running `submitCardForm()` gets that JWE and looks up the card's metadata itself; a
+`submitCardForm()` that joins a running `submitCardFormWithMetadata()` gets the JWE alone. Each
+call reports its own error to `errorCallback`. A double tap on the pay button therefore gives
+one JWE and one charge, but keep the button disabled while the call runs anyway, so the user
+sees that it does. `clearCardFormData()` during a submit empties the form at once; the submit
+still finishes with the card it started with. A call without a `formId` after such a clear does
+not join the running submit: the emptied form is no longer the one it picks, so it gets
+`VALIDATION_008` or reads another form.
+
 The gateway accepts each JWE **once** and its payload expires 10 minutes after creation; to retry
 a failed charge, have the user confirm the card again. A charge that never reached the gateway did
 not use the JWE, see [After a network error](#after-a-network-error). To wipe
@@ -1357,6 +1370,9 @@ otherwise.
 - **The older of two forms under one `formId` is read again when the newer one leaves.** It
   hands the SDK the card it shows and publishes its validity; until now it was ignored until it
   appeared again. A clear empties the covered form too.
+- **One submit per form at a time.** A second `submitCardForm` or `submitCardFormWithMetadata`
+  for a form whose submit is still running no longer encrypts again: it returns the first call's
+  result. The form's fields are read-only while a submit runs.
 
 ---
 

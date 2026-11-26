@@ -351,6 +351,51 @@ struct CardFormResetTests {
         #expect(await settle(until: textFields(in: older)[0].text?.isEmpty == true))
     }
 
+    // MARK: One submit at a time (N6)
+
+    /// While a submit runs, the fields refuse edits and keep what the JWE is made from; once it
+    /// ends they are emptied and take edits again. Fails while the fields take edits during the
+    /// submit.
+    @Test func theFieldsAreReadOnlyWhileASubmitRuns() async throws {
+        GopaySDK.shared.clearCardFormData()
+        let window = try await host(PaymentCardForm(formId: "n6-read-only"))
+        defer { window.isHidden = true }
+        let fields = textFields(in: window)
+        for (field, text) in zip(fields, ["4444444444444448", "1230", "12"]) {
+            type(text, into: field)
+        }
+        await settle(until: GopaySDK.shared.internalCardFormData["n6-read-only"]?.cvv == "12")
+        type("3", into: fields[2])
+        await settle(until: GopaySDK.shared.internalCardFormData["n6-read-only"]?.isValid == true)
+
+        let opened = Locked(false)
+        let encrypted = Locked<GopayCardData?>(nil)
+        let submit = Task.detached {
+            try await GopaySDK.shared.submitStoredCardPlain(formId: "n6-read-only") { card in
+                encrypted.value = card
+                _ = await settle(timeout: 60, until: opened.value)
+                return "header.key.iv.ciphertext.tag"
+            }
+        }
+        #expect(await settle(until: GopaySDK.shared.isSubmitting(formId: "n6-read-only")))
+
+        let cvv = fields[2]
+        let deleteLast = NSRange(location: (cvv.text ?? "").utf16.count - 1, length: 1)
+        #expect(cvv.delegate?.textField?(cvv, shouldChangeCharactersIn: deleteLast, replacementString: "") == false)
+        type("1", into: fields[0])
+        await drainMainQueue(laidOut: window)
+        #expect(cvv.text?.count == 3, "the CVV kept its digits")
+        #expect(GopaySDK.shared.internalCardFormData["n6-read-only"]?.isValid == true, "the card is the one submitted")
+
+        opened.value = true
+        #expect(try await submit.value == "header.key.iv.ciphertext.tag")
+        #expect(encrypted.value?.cvv == "123")
+        #expect(await settle(until: fields[0].text?.isEmpty == true), "emptied after the JWE")
+        #expect(GopaySDK.shared.isSubmitting(formId: "n6-read-only") == false)
+        type("4", into: fields[0])
+        #expect(await settle(until: GopaySDK.shared.internalCardFormData["n6-read-only"]?.cardNumber == "4"), "edits again")
+    }
+
     // MARK: A new ID while on screen
 
     /// A host hands the form another ID while it stays on screen, one per payment for instance.

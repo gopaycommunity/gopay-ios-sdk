@@ -576,6 +576,13 @@ public class GopaySDK: @unchecked Sendable {
     /// JWE only once and its payload expires 10 minutes after creation, so a retry needs the user
     /// to confirm the card again.
     ///
+    /// One submit runs per form at a time. While it runs the form's fields are read-only, so the
+    /// JWE is made from the card the user sees, and a second call for the same form, this one or
+    /// ``submitCardFormWithMetadata(formId:)``, does not encrypt again: it waits and returns the
+    /// first call's JWE, or throws its error. Each call reports its own error to `errorCallback`.
+    /// A ``clearCardFormData(formId:)`` meanwhile empties the form at once, and the submit still
+    /// finishes with the card it started with. The Android SDK does the same.
+    ///
     /// - Parameter formId: The form to read. When `nil`, uses the form on screen that synced last,
     ///   as the Android SDK does.
     /// - Throws: ``GopaySDKError`` with ``GopaySDKError/Code/sdkNotInitialized`` before
@@ -584,8 +591,18 @@ public class GopaySDK: @unchecked Sendable {
     ///   otherwise what ``encryptCardData(_:)`` throws.
     public func submitCardForm(formId: String? = nil) async throws -> String {
         try await reported(paymentId: nil) {
-            try await submitStoredCard(formId: formId, flow: Telemetry.cardFormFlow) { try await encrypt($0) }
+            guard config != nil else { throw notInitializedError() }
+            return try await submitStoredCardPlain(formId: formId, encrypt: { [self] in try await encrypt($0) })
         }
+    }
+
+    /// The body behind ``submitCardForm(formId:)``, unreported and without the configuration
+    /// check: the shared submit without a lookup. `encrypt` is a stand-in in tests.
+    func submitStoredCardPlain(
+        formId: String?,
+        encrypt: @escaping @Sendable (GopayCardData) async throws -> String
+    ) async throws -> String {
+        try await submitStoredCard(formId: formId, flow: Telemetry.cardFormFlow, lookUp: nil, encrypt: encrypt).jwe
     }
 
     /// ``submitCardForm(formId:)`` that also returns what the gateway knows about the card: its
@@ -612,12 +629,18 @@ public class GopaySDK: @unchecked Sendable {
     /// The call can take up to 3 seconds longer than ``submitCardForm(formId:)``. Keep the form
     /// and the pay button disabled until it returns.
     ///
+    /// One submit runs per form, as for ``submitCardForm(formId:)``: a call while another submit
+    /// of the form runs gets that submit's JWE. When that one is a ``submitCardForm(formId:)``,
+    /// this call looks the card up itself, by the first eight digits of the card the JWE was made
+    /// from, with the same rules.
+    ///
     /// - Parameter formId: The form to read. When `nil`, uses the form on screen that synced last.
     /// - Returns: The JWE, good for a single charge, and the card's metadata or `nil`.
     /// - Throws: What ``submitCardForm(formId:)`` throws, for the same reasons.
     public func submitCardFormWithMetadata(formId: String? = nil) async throws -> EncryptedCardPayloadWithMetadata {
         try await reported(paymentId: nil) {
-            try await submitStoredCardWithMetadata(
+            guard config != nil else { throw notInitializedError() }
+            return try await submitStoredCardWithMetadata(
                 formId: formId,
                 encrypt: { [self] in try await encrypt($0) },
                 lookUp: { [self] in try await lookUpCardMetadata(cardNumber: $0) }
@@ -646,13 +669,10 @@ public class GopaySDK: @unchecked Sendable {
         encrypt: @escaping @Sendable (GopayCardData) async throws -> String,
         lookUp: @escaping @Sendable (_ cardNumber: String) async throws -> CardMetadata?
     ) async throws -> EncryptedCardPayloadWithMetadata {
-        try await submitStoredCard(formId: formId, flow: Telemetry.cardFormWithMetadataFlow) { cardData in
-            // A child of this task: cancelled with it, and cancelled and waited for when the
-            // encryption below throws, before that error leaves.
-            async let metadata = Self.metadataOrNone(of: cardData.cardPan, lookUp: lookUp)
-            let jwe = try await encrypt(cardData)
-            return EncryptedCardPayloadWithMetadata(encryptedPayload: jwe, cardMetadata: try await metadata)
-        }
+        let outcome = try await submitStoredCard(
+            formId: formId, flow: Telemetry.cardFormWithMetadataFlow, lookUp: lookUp, encrypt: encrypt
+        )
+        return EncryptedCardPayloadWithMetadata(encryptedPayload: outcome.jwe, cardMetadata: outcome.metadata)
     }
 
     /// What `lookUp` found, or `nil` for anything it throws while this task is not cancelled: a
@@ -683,19 +703,183 @@ public class GopaySDK: @unchecked Sendable {
         return try await lookup.lookUp(cardNumber: cardNumber)
     }
 
+    /// What a submit makes, whichever public call asked for it.
+    struct SubmitOutcome: Sendable {
+        let jwe: String
+        /// The card's metadata, `nil` also when nobody looked it up.
+        let metadata: CardMetadata?
+    }
+
+    /// A submit running for a form: from the moment it took a valid card until it ends. Other
+    /// submits for the form wait for it and take its outcome instead of encrypting again, and the
+    /// form's fields are read-only meanwhile. Its state is guarded by ``cardFormDataLock``.
+    private final class RunningSubmit {
+        /// How a running submit ended, for the calls that waited for it.
+        enum End {
+            case finished(Result<SubmitOutcome, Error>)
+            /// Cancelled by its caller: nothing happened to the card, a waiting call starts over.
+            case cancelled
+        }
+        /// The first eight digits of the card, for a call that joins a submit without a lookup and
+        /// looks the card up itself. Nothing more of the card is kept here.
+        let bin: String
+        /// Whether this submit looks the card up itself.
+        let looksUp: Bool
+        var end: End?
+        var waiters: [UUID: CheckedContinuation<End?, Never>] = [:]
+
+        init(bin: String, looksUp: Bool) {
+            self.bin = bin
+            self.looksUp = looksUp
+        }
+    }
+
+    /// The submits running now, by form ID. Under ``cardFormDataLock``.
+    private var runningSubmits: [String: RunningSubmit] = [:]
+
+    /// Whether a submit for `formId` is running: the form's fields refuse edits until it ends.
+    internal func isSubmitting(formId: String) -> Bool {
+        cardFormDataLock.lock()
+        defer { cardFormDataLock.unlock() }
+        return runningSubmits[formId] != nil
+    }
+
+    /// How many calls wait for the submit running for `formId`. For the tests.
+    internal func submitWaiters(formId: String) -> Int {
+        cardFormDataLock.lock()
+        defer { cardFormDataLock.unlock() }
+        return runningSubmits[formId]?.waiters.count ?? 0
+    }
+
+    /// How a submit starts: by waiting for one that runs for the form, or by taking the card.
+    private enum SubmitStart {
+        case join(RunningSubmit)
+        case lead(formId: String?, card: GopayCardFormData?, running: RunningSubmit?)
+    }
+
+    /// Reads the form and, when its card is valid, notes this submit as running for it, in one
+    /// step under ``cardFormDataLock``: of two calls at once, one runs and the other waits.
+    private func beginSubmit(formId: String?, looksUp: Bool) -> SubmitStart {
+        cardFormDataLock.lock()
+        defer { cardFormDataLock.unlock() }
+        let resolvedId = formId ?? latestFormId()
+        if let id = resolvedId, let running = runningSubmits[id] { return .join(running) }
+        let card = resolvedId.flatMap { internalCardFormData[$0] }
+        guard let id = resolvedId, let card, !card.isEmpty, card.isValid else {
+            return .lead(formId: resolvedId, card: card, running: nil)
+        }
+        let running = RunningSubmit(bin: String(card.cardNumber.prefix(8)), looksUp: looksUp)
+        runningSubmits[id] = running
+        return .lead(formId: id, card: card, running: running)
+    }
+
+    /// Ends `running` for `formId` and hands `end` to every call waiting for it.
+    private func finish(_ running: RunningSubmit, formId: String, _ end: RunningSubmit.End) {
+        cardFormDataLock.lock()
+        if runningSubmits[formId] === running { runningSubmits[formId] = nil }
+        running.end = end
+        let waiters = Array(running.waiters.values)
+        running.waiters = [:]
+        cardFormDataLock.unlock()
+        waiters.forEach { $0.resume(returning: end) }
+    }
+
+    /// Waits for `running` to end. A caller cancelled meanwhile stops waiting with
+    /// `CancellationError`; the running submit goes on.
+    private func waitForEnd(of running: RunningSubmit) async throws -> RunningSubmit.End {
+        let key = UUID()
+        let end: RunningSubmit.End? = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<RunningSubmit.End?, Never>) in
+                cardFormDataLock.lock()
+                if let end = running.end {
+                    cardFormDataLock.unlock()
+                    continuation.resume(returning: end)
+                } else if Task.isCancelled {
+                    cardFormDataLock.unlock()
+                    continuation.resume(returning: nil)
+                } else {
+                    running.waiters[key] = continuation
+                    cardFormDataLock.unlock()
+                }
+            }
+        } onCancel: {
+            cardFormDataLock.lock()
+            let continuation = running.waiters.removeValue(forKey: key)
+            cardFormDataLock.unlock()
+            continuation?.resume(returning: nil)
+        }
+        guard let end else { throw CancellationError() }
+        return end
+    }
+
     /// The submit both public calls share: reads the SDK's copy of the form, tells the form a
-    /// submit ran, validates, runs `encrypt` and empties the form once its result exists.
+    /// submit ran, validates, encrypts, with the card looked up beside it when `lookUp` is given,
+    /// and empties the form once the JWE exists.
+    ///
+    /// One submit runs per form. A call while another runs for the same form (GPMOB-177) reads
+    /// nothing, tells the form nothing and reports nothing to the telemetry: it waits and takes
+    /// that submit's outcome, the same JWE or the same error. With `lookUp` it adds the metadata
+    /// itself when the running submit has none, by the first eight digits of the card the JWE was
+    /// made from. When the running submit's caller cancels it, the card stays in the form and the
+    /// waiting call starts over. The Android SDK does the same.
     ///
     /// - Parameters:
     ///   - flow: What the operational data calls this submit.
-    ///   - encrypt: Makes the result from the card: the JWE, or the JWE with the metadata.
-    private func submitStoredCard<Output>(
+    ///   - lookUp: The metadata lookup, `nil` for a submit without one.
+    ///   - encrypt: ``encryptCardData(_:)`` without the reporting; a stand-in in tests.
+    private func submitStoredCard(
         formId: String?,
         flow: String,
-        encrypt: (GopayCardData) async throws -> Output
-    ) async throws -> Output {
-        guard config != nil else { throw notInitializedError() }
-        let (resolvedId, stored) = storedCardForm(formId: formId)
+        lookUp: (@Sendable (_ cardNumber: String) async throws -> CardMetadata?)?,
+        encrypt: (GopayCardData) async throws -> String
+    ) async throws -> SubmitOutcome {
+        while true {
+            switch beginSubmit(formId: formId, looksUp: lookUp != nil) {
+            case .join(let running):
+                if let outcome = try await join(running, lookUp: lookUp) { return outcome }
+                // The running submit was cancelled by its caller: the card is still there.
+            case .lead(let resolvedId, let stored, let running):
+                return try await lead(
+                    formId: resolvedId, stored: stored, running: running, flow: flow, lookUp: lookUp, encrypt: encrypt
+                )
+            }
+        }
+    }
+
+    /// A call that waits for the submit running for its form. `nil` when that submit was
+    /// cancelled by its caller, for this call to start over.
+    private func join(
+        _ running: RunningSubmit,
+        lookUp: (@Sendable (_ cardNumber: String) async throws -> CardMetadata?)?
+    ) async throws -> SubmitOutcome? {
+        guard let lookUp, !running.looksUp else {
+            switch try await waitForEnd(of: running) {
+            case .cancelled: return nil
+            case .finished(let result): return try result.get()
+            }
+        }
+        // Looked up while the JWE is being made, as the running submit would have; cancelled,
+        // and waited for, when this call ends without it.
+        async let metadata = Self.metadataOrNone(of: running.bin, lookUp: lookUp)
+        switch try await waitForEnd(of: running) {
+        case .cancelled:
+            return nil
+        case .finished(let result):
+            let outcome = try result.get()
+            return SubmitOutcome(jwe: outcome.jwe, metadata: try await metadata)
+        }
+    }
+
+    /// The call that runs the submit: everything ``submitStoredCard(formId:flow:lookUp:encrypt:)``
+    /// did before one submit per form, and then hands its end to the calls that waited for it.
+    private func lead(
+        formId resolvedId: String?,
+        stored: GopayCardFormData?,
+        running: RunningSubmit?,
+        flow: String,
+        lookUp: (@Sendable (_ cardNumber: String) async throws -> CardMetadata?)?,
+        encrypt: (GopayCardData) async throws -> String
+    ) async throws -> SubmitOutcome {
         // The form on screen under that ID now, looked up once: a second form registering under
         // the same ID while the key is on its way must not get this submit's telemetry.
         let owner = resolvedId.flatMap { self.owner(of: $0) }
@@ -714,7 +898,7 @@ public class GopaySDK: @unchecked Sendable {
         guard let id = resolvedId, let data = stored, !data.isEmpty else {
             throw GopaySDKError(.validationCardFormEmpty, message: GopaySDKErrors.noCardFormData)
         }
-        guard data.isValid else {
+        guard data.isValid, let running else {
             throw GopaySDKError(.validationInvalidInput, message: GopaySDKErrors.invalidCardFormData)
         }
         let cardData = GopayCardData(
@@ -723,13 +907,24 @@ public class GopaySDK: @unchecked Sendable {
             expYear: data.expirationYear,
             cvv: data.cvv
         )
-        let result: Output
+        let outcome: SubmitOutcome
         do {
-            result = try await encrypt(cardData)
+            if let lookUp {
+                // A child of this task: cancelled with it, and cancelled and waited for when the
+                // encryption below throws, before that error leaves.
+                async let metadata = Self.metadataOrNone(of: cardData.cardPan, lookUp: lookUp)
+                let jwe = try await encrypt(cardData)
+                outcome = SubmitOutcome(jwe: jwe, metadata: try await metadata)
+            } else {
+                outcome = SubmitOutcome(jwe: try await encrypt(cardData), metadata: nil)
+            }
         } catch {
             // A cancelled task is the host changing its mind, not the encryption failing.
-            if !(error is CancellationError) {
+            if error is CancellationError {
+                finish(running, formId: id, .cancelled)
+            } else {
                 telemetry.cardFormEncryptFailed(owner: owner)
+                finish(running, formId: id, .finished(.failure(error)))
             }
             throw error
         }
@@ -739,18 +934,12 @@ public class GopaySDK: @unchecked Sendable {
         // shouldn't have to retype the card; authorization hasn't happened yet. Clearing also
         // empties the fields the form still shows, so the card does not outlive the JWE made
         // from it (PCI DSS 4.0.1, req. 3.3.1). Mirrors the Android SDK, which resets the form on
-        // a successful encryption and deliberately not on a failed one.
-        clearCardFormData(formId: id)
-        return result
-    }
-
-    /// The form a submit reads and the card it holds, looked up under ``cardFormDataLock``.
-    /// Kept synchronous so the lock is never held across a suspension point.
-    private func storedCardForm(formId: String?) -> (String?, GopayCardFormData?) {
-        cardFormDataLock.lock()
-        defer { cardFormDataLock.unlock() }
-        let resolvedId = formId ?? latestFormId()
-        return (resolvedId, resolvedId.flatMap { internalCardFormData[$0] })
+        // a successful encryption and deliberately not on a failed one. The fields stay
+        // read-only until the submit ends, which is once they are empty on the main thread, so
+        // nothing typed meanwhile is lost and no key pressed as they unlock brings the card back.
+        await clearCardFormDataAndWait(formId: id)
+        finish(running, formId: id, .finished(.success(outcome)))
+        return outcome
     }
 
     /// The most recently synced form that is still on screen, under ``cardFormDataLock``. A card
@@ -876,22 +1065,77 @@ public class GopaySDK: @unchecked Sendable {
     ///
     /// - Parameter formId: The form to clear. When `nil`, clears every stored form.
     public func clearCardFormData(formId: String? = nil) {
+        let wipes = takeCardFormData(formId: formId)
+        // Run outside the lock: a wipe re-enters through the form's own bookkeeping.
+        runOnMain { [self] in wipe(wipes, formId: formId) }
+    }
+
+    /// A form's wipe, with the form it belongs to, so a form is wiped once however many times it
+    /// is listed.
+    private struct FormWipe {
+        let form: ObjectIdentifier?
+        let run: () -> Void
+    }
+
+    /// Runs the wipes on the main thread and then drops the SDK's copy once more. Between taking
+    /// the card and this block, the newer of two forms under the ID may have left and the older
+    /// one, registered again, handed its card back, or a new form may have registered under the
+    /// ID; so the forms registered now are wiped as well as those taken before, each once, and
+    /// whatever is dropped is also emptied on screen.
+    private func wipe(_ taken: [FormWipe], formId: String?) {
+        var wiped = Set<ObjectIdentifier>()
+        for wipe in taken {
+            if let form = wipe.form { wiped.insert(form) }
+            wipe.run()
+        }
+        for wipe in currentWipes(formId: formId) where wipe.form.map({ !wiped.contains($0) }) ?? true {
+            if let form = wipe.form { wiped.insert(form) }
+            wipe.run()
+        }
+        dropCardFormData(formId: formId)
+    }
+
+    /// The wipes of the forms registered under `formId` now, of every form when `nil`.
+    private func currentWipes(formId: String?) -> [FormWipe] {
         cardFormDataLock.lock()
-        let resets: [() -> Void]
+        defer { cardFormDataLock.unlock() }
+        let handlers = formId.map { cardFormHandlers[$0] ?? [] } ?? cardFormHandlers.values.flatMap { $0 }
+        return handlers.map { FormWipe(form: $0.owner.map(ObjectIdentifier.init), run: $0.reset) }
+    }
+
+    /// Empties the form on the main thread, as ``clearCardFormData(formId:)`` does, and returns
+    /// once its fields are empty. A submit ends only then, so a key pressed as the fields unlock
+    /// edits an empty form instead of handing the card the JWE was made from back to the SDK.
+    private func clearCardFormDataAndWait(formId: String) async {
+        let wipes = takeCardFormData(formId: formId)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            runOnMain { [self] in
+                wipe(wipes, formId: formId)
+                done.resume()
+            }
+        }
+    }
+
+    /// Drops the SDK's copy of the card under `formId`, of every form when `nil`, and returns the
+    /// wipes of the forms that show it.
+    private func takeCardFormData(formId: String?) -> [FormWipe] {
+        dropCardFormData(formId: formId)
+        // Every form under the ID, the covered ones too: their fields still show a card, which
+        // they would hand back once registered again.
+        return currentWipes(formId: formId)
+    }
+
+    /// Drops the SDK's copy of the card under `formId`, of every form when `nil`.
+    private func dropCardFormData(formId: String?) {
+        cardFormDataLock.lock()
+        defer { cardFormDataLock.unlock() }
         if let id = formId {
             internalCardFormData.removeValue(forKey: id)
             syncOrder.removeAll { $0 == id }
-            // Every form under the ID, the covered ones too: their fields still show a card,
-            // which they would hand back once registered again.
-            resets = (cardFormHandlers[id] ?? []).map(\.reset)
         } else {
             internalCardFormData.removeAll()
             syncOrder.removeAll()
-            resets = cardFormHandlers.values.flatMap { $0.map(\.reset) }
         }
-        cardFormDataLock.unlock()
-        // Run outside the lock: a wipe re-enters through the form's own bookkeeping.
-        runOnMain { resets.forEach { $0() } }
     }
 
     /// `CONFIG_001`: thrown by every entry point that needs the gateway while ``config`` is `nil`.
