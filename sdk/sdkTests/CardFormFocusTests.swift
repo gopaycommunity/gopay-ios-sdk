@@ -199,6 +199,32 @@ extension CardFormResetTests {
         #expect(!cardNumber.isFirstResponder)
         #expect(!expiration.isFirstResponder)
     }
+
+    /// F15: a whole card number pasted into an empty field leaves the caret after the last digit,
+    /// also when the focus stays (here a number that fails the Luhn check). After the delegate
+    /// call UIKit moves the caret of a paste once more, to where the pasted text would end in the
+    /// unformatted text, which put it behind the 13th digit; the test bundle has no host app to
+    /// paste for real, so it makes that move itself. Fails while the field places the caret only
+    /// once.
+    @Test func aPastedCardNumberLeavesTheCaretAtTheEnd() async throws {
+        let (window, fields) = try await hostFocusForm(PaymentCardForm(formId: "f15-paste"))
+        defer { window.isHidden = true }
+        let cardNumber = fields[0]
+        try await tap(cardNumber)
+
+        let pasted = "4444444444444449"
+        let range = NSRange(location: 0, length: 0)
+        _ = cardNumber.delegate?.textField?(cardNumber, shouldChangeCharactersIn: range, replacementString: pasted)
+        if let afterPaste = cardNumber.position(from: cardNumber.beginningOfDocument, offset: pasted.utf16.count) {
+            cardNumber.selectedTextRange = cardNumber.textRange(from: afterPaste, to: afterPaste)
+        }
+        await drainMainQueue(laidOut: window)
+
+        #expect(cardNumber.text == "4444 4444 4444 4449")
+        let caret = cardNumber.selectedTextRange.map { cardNumber.offset(from: cardNumber.beginningOfDocument, to: $0.start) }
+        #expect(caret == 19, "the caret after the last digit")
+        #expect(cardNumber.isFirstResponder, "an invalid number keeps the focus")
+    }
 }
 
 /// A screen the test says is being recorded or not.

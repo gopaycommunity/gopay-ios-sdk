@@ -247,10 +247,21 @@ struct FormattedTextField: UIViewRepresentable {
 
             let caretDigit = min(digitsBeforeCaret, newDigits.count)
             let offset = Self.offset(afterDigit: caretDigit, in: formatted)
-            if let position = textField.position(from: textField.beginningOfDocument, offset: offset) {
-                textField.selectedTextRange = textField.textRange(from: position, to: position)
+            Self.placeCaret(in: textField, at: offset)
+            // A paste moves the caret once more after this returns, by the length of what was
+            // pasted counted in the text as it was, which leaves it behind the 13th digit of a
+            // pasted card number once the spaces are in. Placed again on the next turn, unless
+            // the text has changed since.
+            DispatchQueue.main.async { [weak textField] in
+                guard let textField, textField.text == formatted else { return }
+                Self.placeCaret(in: textField, at: offset)
             }
             return false
+        }
+
+        private static func placeCaret(in textField: UITextField, at offset: Int) {
+            guard let position = textField.position(from: textField.beginningOfDocument, offset: offset) else { return }
+            textField.selectedTextRange = textField.textRange(from: position, to: position)
         }
 
         /// Index in `formatted` just after the Nth digit, skipping separators.
