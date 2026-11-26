@@ -29,6 +29,9 @@ struct ContentView: View {
     @State private var isFormValid = false
     // Flipped true when the user taps submit, revealing the form's inline validation errors.
     @State private var didAttemptSubmit = false
+    /// What the last "Card details (BIN lookup)" found: `nil` before the first one, `.some(nil)`
+    /// when the gateway sent no metadata.
+    @State private var cardDetails: CardMetadata??
     // nil follows the SDK/device default locale (which falls back to Czech).
     @State private var selectedLocale: String?
     @State private var themeName = ThemeShowcase.shared.names.first ?? "Default"
@@ -240,6 +243,20 @@ struct ContentView: View {
                     "// submitCardFormWithMetadata() -> JWE of \(result.encryptedPayload.count) characters,"
                         + " filled into the field below\n// " + CardMetadataText.line(result.cardMetadata)
                 )
+            }
+
+            // What the gateway knows about the card, laid out to be read at a glance. The same
+            // submit as the button above, so the form is emptied; the JWE is not used.
+            button("Card details (BIN lookup)", system: "creditcard.and.123") {
+                let result = try await GopaySDK.shared.submitCardFormWithMetadata()
+                await MainActor.run { cardDetails = .some(result.cardMetadata) }
+                log(
+                    "// Card details: submitCardFormWithMetadata() -> JWE of \(result.encryptedPayload.count)"
+                        + " characters, not used\n// " + CardMetadataText.line(result.cardMetadata)
+                )
+            }
+            if let cardDetails {
+                CardDetailsPanel(metadata: cardDetails)
             }
 
             labeledField("JWE (from on-device card encryption)", text: $jwe)
