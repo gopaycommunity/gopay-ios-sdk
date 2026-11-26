@@ -89,7 +89,8 @@ public struct GopayConfig: Sendable {
 
     /// Custom locale translations to register with the SDK, keyed by locale code. These are
     /// available to the payment card form alongside the built-in locales and take priority over a
-    /// built-in of the same code. See ``GopayLocaleStrings``.
+    /// built-in of the same code. See ``GopayLocaleStrings``. Each `initialize` replaces the
+    /// `customLocales` of the one before: a code the new config leaves out is removed.
     public let customLocales: [String: GopayLocaleStrings]
 
     /// How long a request to the gateway waits for the next data before it fails with

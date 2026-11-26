@@ -203,7 +203,9 @@ public class GopaySDK: @unchecked Sendable {
     /// (the environment, including the base URL of a `.development` one, `clientId`,
     /// `shareableKey`, `requestTimeout` and `debugLoggingEnabled`) the open payment sessions stay
     /// and no second `init` event is sent; only the new `errorCallback`, `locale` and
-    /// `customLocales` take effect, for the sessions started before too. With a different
+    /// `customLocales` take effect, for the sessions started before too. The new `customLocales`
+    /// replace those of the previous call, with any connection: a code the new config leaves out
+    /// is removed. Locales registered with `GopayLocales.register` stay. With a different
     /// connection the SDK switches and closes every open payment session, as
     /// ``closeAllPaymentSessions()`` does: ``getPaymentSession(_:)`` returns
     /// `nil` for them at once, ``startPaymentSession(paymentId:paymentSecret:scope:)`` for the
@@ -214,7 +216,9 @@ public class GopaySDK: @unchecked Sendable {
     /// the old connection. ``closeAllPaymentSessions()`` waits for that close.
     /// - Parameter config: The configuration to use.
     public func initialize(with config: GopayConfig) {
-        GopayLocales.registerAll(config.customLocales)
+        // The new customLocales replace those of the previous initialize, also with the same
+        // connection: a code the new config leaves out goes back to the built-in strings.
+        GopayLocales.replaceConfigured(config.customLocales)
         GopayLocales.setDefaultLocale(config.locale)
         configLock.lock()
         let kept = adoptIfSameConnection(config)

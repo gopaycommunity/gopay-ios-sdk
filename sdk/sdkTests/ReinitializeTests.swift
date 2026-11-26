@@ -445,6 +445,23 @@ extension GopayLocalesTests {
         await session.close()
     }
 
+    /// X7: the new config's customLocales replace the old ones, also with the same connection, so
+    /// a code the new config leaves out goes back to the built-in strings.
+    @Test func reinitializeWithTheSameConnectionRemovesTheCustomLocalesTheNewConfigLeavesOut() async throws {
+        defer { GopayLocales.setDefaultLocale(nil); GopayLocales.clearCustom() }
+        let sdk = ReinitializableSDK(gateways: [tokenGateway()]).sdk
+        sdk.initialize(with: reinitConfig(customLocales: ["xx": customStrings, "en": customStrings]))
+        let session = try await sdk.startPaymentSession(paymentId: "p1", paymentSecret: "s")
+        #expect(GopayLocales.resolve("en").panLabel == "Custom")
+
+        sdk.initialize(with: reinitConfig())
+
+        #expect(GopayLocales.resolve("en") == GopayLocales.en)
+        #expect(GopayLocales.availableCodes().contains("xx") == false)
+        #expect(await sdk.getPaymentSession("p1") === session, "the same connection")
+        await session.close()
+    }
+
     /// The background close of an initialize with another connection is part of what
     /// `closeAllPaymentSessions()` waits for: once it returns, no session is open.
     @Test func closeAllPaymentSessionsWaitsForTheSessionsReinitializeCloses() async throws {

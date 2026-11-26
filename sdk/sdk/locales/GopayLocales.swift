@@ -358,25 +358,58 @@ public enum GopayLocales: Sendable {
     private static var custom: [String: GopayLocaleStrings] = [:]
     /// SDK-wide preferred locale code, set from `GopayConfig.locale`. `nil` means "use system".
     private static var defaultLocaleCode: String?
+    /// The codes in ``custom`` that the last `GopaySDK.initialize(with:)` registered from its
+    /// `customLocales`, which the next one removes. A code registered by hand is not among them
+    /// until a config takes it over.
+    private static var configuredCodes: Set<String> = []
 
     /// Registers (or overrides) a locale under `code`. A registered locale shadows any built-in of
     /// the same code. Codes are matched case-insensitively on the language part only. The code
     /// comes first, then the strings, as in the Android SDK's `register(code, strings)`.
+    ///
+    /// A locale registered here stays until you replace it or call ``clearCustom()``;
+    /// `GopaySDK.initialize(with:)` leaves it alone, unless a config's `customLocales` takes the
+    /// same code, which then belongs to the config and goes with the next `initialize`. Registering
+    /// the code here again takes it back.
     public static func register(_ code: String, strings: GopayLocaleStrings) {
         lock.lock(); defer { lock.unlock() }
-        custom[normalize(code)] = strings
+        let normalized = normalize(code)
+        custom[normalized] = strings
+        configuredCodes.remove(normalized)
     }
 
-    /// Registers all entries of `locales`. Convenience for `GopayConfig.customLocales`.
+    /// What `GopaySDK.initialize(with:)` does with `GopayConfig.customLocales`: removes the
+    /// locales the previous `initialize` registered from its config and registers `locales`
+    /// instead, an empty map included, in one step. Locales registered with ``register(_:strings:)``
+    /// stay unless `locales` takes their code. The Android SDK does the same.
+    static func replaceConfigured(_ locales: [String: GopayLocaleStrings]) {
+        lock.lock(); defer { lock.unlock() }
+        for code in configuredCodes { custom.removeValue(forKey: code) }
+        configuredCodes = []
+        for (code, strings) in locales {
+            let normalized = normalize(code)
+            custom[normalized] = strings
+            configuredCodes.insert(normalized)
+        }
+    }
+
+    /// Registers all entries of `locales`, as ``register(_:strings:)`` registers one: they stay
+    /// across `GopaySDK.initialize(with:)`.
     public static func registerAll(_ locales: [String: GopayLocaleStrings]) {
         lock.lock(); defer { lock.unlock() }
-        for (code, strings) in locales { custom[normalize(code)] = strings }
+        for (code, strings) in locales {
+            let normalized = normalize(code)
+            custom[normalized] = strings
+            configuredCodes.remove(normalized)
+        }
     }
 
-    /// Removes all host-registered custom locales. Built-ins are unaffected.
+    /// Removes all host-registered custom locales, those of `GopayConfig.customLocales` included.
+    /// Built-ins are unaffected.
     public static func clearCustom() {
         lock.lock(); defer { lock.unlock() }
         custom.removeAll()
+        configuredCodes.removeAll()
     }
 
     /// Sets the SDK-wide preferred locale code (`nil` = use the device language).

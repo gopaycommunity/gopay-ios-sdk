@@ -121,6 +121,71 @@ struct GopayLocalesTests {
         }
     }
 
+    /// What each `initialize` does with its config's `customLocales` (GPMOB-177): the codes of
+    /// the previous config go, the new ones come, an empty map leaves none. The Android SDK runs
+    /// the same cases.
+    @Test func configuredLocalesReplaceThoseOfThePreviousConfig() {
+        reset()
+        defer { reset() }
+        withUnknownSystemLanguage {
+            var xx = GopayLocales.en; xx.panLabel = "XX"
+            var yy = GopayLocales.en; yy.panLabel = "YY"
+            GopayLocales.replaceConfigured(["xx": xx, "en": yy])
+            #expect(GopayLocales.resolve("xx").panLabel == "XX")
+            #expect(GopayLocales.resolve("en").panLabel == "YY")
+
+            GopayLocales.replaceConfigured(["yy": yy])
+            #expect(GopayLocales.resolve("xx") == GopayLocales.cs, "xx is gone")
+            #expect(GopayLocales.resolve("en") == GopayLocales.en, "en is the built-in again")
+            #expect(GopayLocales.resolve("yy").panLabel == "YY")
+
+            GopayLocales.replaceConfigured([:])
+            #expect(GopayLocales.resolve("yy") == GopayLocales.cs)
+            #expect(GopayLocales.availableCodes() == GopayLocales.builtIn.keys.sorted())
+        }
+    }
+
+    /// A locale registered by hand stays across `initialize`, until a config takes its code;
+    /// registering it by hand again takes it back.
+    @Test func aLocaleRegisteredByHandStaysUntilAConfigTakesItsCode() {
+        reset()
+        defer { reset() }
+        withUnknownSystemLanguage {
+            var manual = GopayLocales.en; manual.panLabel = "Manual"
+            var configured = GopayLocales.en; configured.panLabel = "Configured"
+            GopayLocales.register("xx", strings: manual)
+            GopayLocales.registerAll(["zz": manual])
+            GopayLocales.replaceConfigured([:])
+            #expect(GopayLocales.resolve("xx").panLabel == "Manual")
+            #expect(GopayLocales.resolve("zz").panLabel == "Manual")
+
+            GopayLocales.replaceConfigured(["xx": configured])
+            #expect(GopayLocales.resolve("xx").panLabel == "Configured")
+            GopayLocales.replaceConfigured([:])
+            #expect(GopayLocales.resolve("xx") == GopayLocales.cs, "the config owned xx and took it with it")
+            #expect(GopayLocales.resolve("zz").panLabel == "Manual")
+
+            GopayLocales.replaceConfigured(["xx": configured])
+            GopayLocales.register("xx", strings: manual)
+            GopayLocales.replaceConfigured([:])
+            #expect(GopayLocales.resolve("xx").panLabel == "Manual", "registered by hand again")
+        }
+    }
+
+    /// `clearCustom()` forgets what the configs registered too: the next config removes nothing
+    /// registered after it.
+    @Test func clearCustomForgetsTheConfiguredCodes() {
+        reset()
+        defer { reset() }
+        withUnknownSystemLanguage {
+            GopayLocales.replaceConfigured(["xx": GopayLocales.en])
+            GopayLocales.clearCustom()
+            GopayLocales.register("xx", strings: GopayLocales.de)
+            GopayLocales.replaceConfigured([:])
+            #expect(GopayLocales.resolve("xx") == GopayLocales.de)
+        }
+    }
+
     @Test func availableCodes_includesCustomAndBuiltIns() {
         reset()
         GopayLocales.register("xx", strings: GopayLocales.en)

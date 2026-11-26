@@ -224,7 +224,8 @@ pass `requestTimeout`, in seconds, to change that.
 connection (the environment, including the base URL of a development one, `clientId`,
 `shareableKey`, the request timeout and `debugLoggingEnabled`) the SDK keeps its open payment
 sessions and sends no second `init` event; only the new `errorCallback`, `locale` and
-`customLocales` take effect, for the sessions started before too. With a different connection the
+`customLocales` take effect (the new `customLocales` replace the old ones), for the sessions
+started before too. With a different connection the
 SDK switches and closes every open payment session, as `closeAllPaymentSessions` does; a call on
 such a session fails with `AUTH_013`, as after `close()`, and `startPaymentSession` for the same
 payment starts a new one. The old sessions are closed in the background, so a call on one
@@ -1082,6 +1083,12 @@ GopaySDK.shared.initialize(
 PaymentCardForm(locale: "en", isValid: $isCardValid)
 ```
 
+Each `initialize` replaces the `customLocales` of the one before, also with the same connection:
+a code the new config leaves out is removed and the form falls back to the built-in strings.
+A locale you add with `GopayLocales.register` stays until you replace it or call
+`GopayLocales.clearCustom()`, unless a later config's `customLocales` takes the same code; from
+then on that code belongs to the config.
+
 A locale you build from scratch with `GopayLocaleStrings(...)` has to give every string except
 `screenCaptureNotice`, which defaults to empty: the form is then still covered during a recording,
 just without the notice.
@@ -1324,6 +1331,9 @@ otherwise.
   starts with it, such as `/return` for `/ret`.
 - **The expiration and the CVV take the digits 0 to 9 only**, as the card number has since 3.1.
   `encryptCardData` refuses digits of other scripts in any field with `VALIDATION_007`.
+- **`initialize` replaces the custom locales of the one before.** A code the new config's
+  `customLocales` leaves out is removed, also with the same connection; until now it stayed until
+  the app restarted. Locales added with `GopayLocales.register` stay.
 
 ---
 
