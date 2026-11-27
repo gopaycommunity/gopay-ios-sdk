@@ -1981,6 +1981,10 @@ A release runs only when someone starts the manual `release` step in the Bitbuck
 newest commit on `master`. The pipeline then pushes the release commit and its tag to GitHub, and
 the CocoaPods push below follows.
 
+The tag creates the GitHub release on its own: the `GitHub release` workflow names it after the
+version and takes its notes from `CHANGELOG.md` at the tag. To create one for an older tag, or to
+rewrite its notes, run the workflow by hand with that tag.
+
 `@semantic-release/exec` runs [`scripts/set-version.sh`](scripts/set-version.sh) as part of that
 same release, which rewrites `spec.version` in `GopaySDK.podspec` and the `GopaySDK.version`
 constant in [`sdk/sdk/GopaySDK.swift`](sdk/sdk/GopaySDK.swift) to match — both are committed by
