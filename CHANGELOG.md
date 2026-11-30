@@ -1,3 +1,24 @@
+# 3.2.0 (2026-11-30)
+
+
+### Bug Fixes
+
+* default the request timeout to 30 seconds as on Android GPMOB-177 fc7560c
+* keep the caret after a pasted card number GPMOB-177 00eb7bf
+* match the 3DS return URL up to a boundary GPMOB-177 1ce621a
+* read the current validation and submitAttempted in the form handlers GPMOB-177 543e7b2
+* refuse a second start of a payment before the token request GPMOB-177 5c455e5
+* replace the custom locales of the previous initialize GPMOB-177 96f0e23
+* take only the digits 0-9 in the expiration and the CVV GPMOB-177 b755658
+
+
+### Features
+
+* raise submitAttempted on every submit as on Android GPMOB-177 c1971e0
+* read the older of two forms under one formId again when the newer leaves GPMOB-177 ee39fda
+* run one card form submit per form at a time GPMOB-177 0c00923
+* take the name of a font family in fontFamily GPMOB-177 36efa1e
+
 ## 3.1.1 (2026-11-20)
 
 
