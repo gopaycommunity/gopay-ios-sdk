@@ -133,7 +133,7 @@ A request that got no HTTP response throws one of `NETWORK_001`, `NETWORK_004`, 
 - **Case**: `networkClientError`
 - **Description**: The gateway returned a 4xx status
 - **Common Causes**:
-  - The operation is not enabled for the merchant (e.g. Apple Pay in-app returns 403)
+  - The operation is not enabled for the merchant (e.g. the Apple Pay info of a merchant without Apple Pay in-app returns 409)
   - Malformed request or a payment in the wrong state
 - **Developer Action**:
   - Read `httpStatus` and `gatewayError`; both come straight from the gateway response, and the gateway's `message` is in the error's `message` too
