@@ -89,7 +89,7 @@ struct CheckoutViewModelTests {
         }
         func getWalletInfo() async throws -> GopayApplePayAppInfoResponse {
             walletInfoReads += 1
-            throw GopaySDKError(.networkClientError, message: "no wallet info in this test", httpStatus: 403)
+            throw GopaySDKError(.networkClientError, message: "no wallet info in this test", httpStatus: 409)
         }
         func chargeWithWallet(
             browserData: BrowserData?, challengePreference: ChallengePreference?

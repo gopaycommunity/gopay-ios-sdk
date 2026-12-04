@@ -290,9 +290,10 @@ extension SessionNetworkTests {
     }
 
     /// The failed Apple Pay info read ends the Apple Pay call; the call reports it, the read
-    /// inside it does not.
+    /// inside it does not. The 409 of a merchant without Apple Pay in-app stays `NETWORK_002`,
+    /// it is not the `PAYMENT_013` of a charge.
     @Test func aFailedApplePayInfoReadIsReportedOnceByTheApplePayCharge() async throws {
-        gateway(applePayStatus: 403)
+        gateway(applePayStatus: 409)
         let reported = ReportedErrors()
         let sdk = reportingSDK(reported)
         let session = try await sdk.startPaymentSession(paymentId: "p1", paymentSecret: "s")

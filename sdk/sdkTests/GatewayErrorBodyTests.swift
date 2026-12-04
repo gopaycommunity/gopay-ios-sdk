@@ -15,16 +15,17 @@ import Foundation
 struct GatewayErrorParsingTests {
 
     /// The body production answered `apple-pay/app-info` with on 30 Sep 2026, `detail` missing
-    /// although the spec lists it as required.
+    /// although the spec lists it as required. Since GPMAIN-9846 the gateway answers a merchant
+    /// without Apple Pay in-app with 409 `CONFLICT`, no longer 403 `FORBIDDEN`.
     @Test func aBodyWithoutDetailIsRead() throws {
         let body = Data("""
-        {"code":403,"error":"FORBIDDEN","message":"Apple Pay in-app is not enabled for this merchant",
+        {"code":409,"error":"CONFLICT","message":"Apple Pay in-app is not enabled for this merchant",
          "path":"/payments/1/apple-pay/app-info","timestamp":"2026-09-30T17:32:39.126208292Z"}
         """.utf8)
 
         let parsed = try #require(GopayGatewayError.parse(body))
 
-        #expect(parsed.error == "FORBIDDEN")
+        #expect(parsed.error == "CONFLICT")
         #expect(parsed.message == "Apple Pay in-app is not enabled for this merchant")
         #expect(parsed.detail == nil)
     }
@@ -59,8 +60,8 @@ extension SessionNetworkTests {
     @Test func aGatewayErrorKeepsItsBodyAndSaysWhy() async throws {
         StubURLProtocol.reset { req in
             if (req.url?.path ?? "").hasSuffix("oauth2/token") { return tokenResponse() }
-            return (403, json([
-                "code": 403, "error": "FORBIDDEN",
+            return (409, json([
+                "code": 409, "error": "CONFLICT",
                 "message": "Apple Pay in-app is not enabled for this merchant",
                 "path": "/payments/p1/apple-pay/app-info"
             ]))
@@ -72,9 +73,9 @@ extension SessionNetworkTests {
             Issue.record("expected failure")
         } catch let error as GopaySDKError {
             #expect(error.code == .networkClientError)
-            #expect(error.httpStatus == 403)
-            #expect(error.gatewayError?.error == "FORBIDDEN")
-            #expect(error.message == "Failed to get Apple Pay info: HTTP 403: Apple Pay in-app is not enabled for this merchant")
+            #expect(error.httpStatus == 409)
+            #expect(error.gatewayError?.error == "CONFLICT")
+            #expect(error.message == "Failed to get Apple Pay info: HTTP 409: Apple Pay in-app is not enabled for this merchant")
         }
     }
 

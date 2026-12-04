@@ -144,7 +144,7 @@ extension SessionNetworkTests {
         StubURLProtocol.reset { req in
             let path = req.url?.path ?? ""
             if path.hasSuffix("oauth2/token") { return tokenResponse() }
-            if path.hasSuffix("apple-pay/app-info") { return (403, json(["message": "Apple Pay in-app is not enabled"])) }
+            if path.hasSuffix("apple-pay/app-info") { return (409, json(["code": 409, "error": "CONFLICT", "message": "Apple Pay in-app is not enabled"])) }
             return (404, Data())
         }
         let reported = ReportedErrors()
