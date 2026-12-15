@@ -1205,22 +1205,22 @@ let baseUrl = GopaySDK.shared.config?.environment.baseUrl ?? ""
 
 ## Testing on the sandbox
 
-The sandbox is `.sandbox`, with its host in the table above. The GoPay guide does not list test
-cards; these two were tested there with SDK 2.2.0:
+The sandbox is `.sandbox`, with its host in the table above. GoPay's
+[test card table](https://help.gopay.com/en/articles/16847061-making-payments-in-the-test-environment)
+lists cards for its test environment, where the result of a card payment depends on the amount;
+any CVV and any expiry in the future work there. These two were tested there with SDK 2.2.0:
 
 | Card | Result on the sandbox |
 | --- | --- |
 | `4444 4444 4444 4448`, expiry `12/28`, CVV `123` | The charge ends `succeeded` |
 | `4000 0000 0000 0002`, expiry `12/28`, CVV `123` | The charge ends `failed`: `awaitChargeState` throws `paymentDeclined` (`PAYMENT_006`). The sandbox may send a `fail_reason` with it or not, so the message is either `Charge failed: PAYMENT_FAILED` or only `Charge failed`, and the app has to handle both |
 
-The sandbox asks for a 3DS challenge only now and then. According to GoPay, it asks for one on a
-card its test card table marks for a challenge, such as `4111 1111 1111 1111` or
-`5443 2280 0024 0128` (expiry `12/28`, CVV `123`), on a payment of more than 800 CZK or 30 EUR, and
-the gateway may still let such a payment through without one: in our runs on 26 November 2026,
-2 payments out of 16 got a challenge. The challenge we saw was the page of GoPay's ACS simulator,
-with buttons for a fully authenticated payment (pay), a partially authenticated one, and an
-unauthenticated one (cancel). `4444 4444 4444 4448` was authenticated without a challenge. In
-production the challenge comes when the card's bank asks for it.
+The test card table says nothing about 3DS. GoPay told us that the sandbox asks for a 3DS
+challenge on the card `5443 2280 0024 0128` (expiry `12/28`, CVV `123`) on a payment of more than
+800 CZK or 30 EUR, and in our checks it does so consistently. The challenge is the page of GoPay's
+ACS simulator, with buttons for a fully authenticated payment (pay), a partially authenticated one,
+and an unauthenticated one (cancel). `4444 4444 4444 4448` was authenticated without a challenge.
+In production the challenge comes when the card's bank asks for it.
 
 ---
 
