@@ -64,7 +64,7 @@ public struct GopaySDKError: LocalizedError, Sendable {
         /// without a new address, for the whole initial timeout of
         /// ``PaymentSession/awaitChargeState(_:)``. Not a result: the charge is
         /// still with the gateway, and ``GopaySDKError/chargeState`` carries it as last read. Read
-        /// ``PaymentSession/getChargeState()`` or wait for the notification on your backend
+        /// ``PaymentSession/getChargeState()`` or wait for the webhook GoPay sends your backend
         /// before offering a new payment.
         case paymentTimeout = "PAYMENT_007"
         /// A 3DS verification is already in progress; only one can run at a time.

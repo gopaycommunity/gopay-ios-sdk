@@ -6,7 +6,7 @@ import Foundation
 ///
 /// It is the app's answer for the screen, without waiting: when the app comes back to the
 /// foreground during a payment, or after a charge call ended with a network error. The
-/// notification GoPay sends your backend stays the authoritative signal.
+/// webhook GoPay sends your backend stays the authoritative signal.
 public struct PaymentOutcome: Sendable {
 
     /// The payment's outcome, decided by the payment's state first and by its charge only while

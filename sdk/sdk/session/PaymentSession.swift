@@ -477,8 +477,7 @@ public actor PaymentSession {
     // components.schemas.Payment-Credentials-Request).
     private static let grantTypePaymentCredentials = "payment_credentials"
     /// The `/oauth2/token` answers that mean the payment_id / payment_secret pair is wrong, and so
-    /// ``GopaySDKError/Code/authPaymentCredentialsInvalid``. A `payment_secret` past its seven
-    /// days is refused with a 403.
+    /// ``GopaySDKError/Code/authPaymentCredentialsInvalid``.
     private static let credentialsRejectedStatuses: Set<Int> = [400, 401, 403]
 }
 

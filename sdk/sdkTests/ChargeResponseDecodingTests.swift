@@ -2,8 +2,8 @@
 //  ChargeResponseDecodingTests.swift
 //  sdkTests
 //
-//  Pins the decoding of the charge response: the `return_url` GoPay is removing from it is not
-//  read since 3.0, so a charge decodes the same with it, without it, or with a blank one.
+//  Pins the decoding of the charge response: the `return_url` the gateway no longer sends in it
+//  is not read since 3.0, so a charge decodes the same with it, without it, or with a blank one.
 //
 //  The encoding side of these models lives in `ChargeModelsTests` in sdkTests.swift.
 //

@@ -125,8 +125,8 @@ public extension PaymentSession {
     ///   ``AwaitChargeOptions/initialTimeout``, counted from the call, the read on the deadline
     ///   decides: a charge still undecided there throws ``GopaySDKError/Code/paymentTimeout``,
     ///   with that read as ``GopaySDKError/chargeState``. The charge is not over then; read
-    ///   ``getChargeState()`` or wait for your backend's notification before offering a new
-    ///   payment.
+    ///   ``getChargeState()`` or wait for the webhook GoPay sends your backend before offering a
+    ///   new payment.
     /// - `actionRequired` with a `redirect_url` not seen before lifts the timeout, because a
     ///   challenge takes as long as the user needs, and goes to
     ///   ``AwaitChargeOptions/onActionRequired``. In ``ThreeDSMode/automatic`` the SDK then opens
