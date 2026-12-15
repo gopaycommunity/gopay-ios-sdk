@@ -6,11 +6,11 @@
 # @semantic-release/changelog). Everything else that carries the version has to be rewritten
 # here, and listed in the `assets` of @semantic-release/git so the release commit includes it:
 #
-#   * GopaySDK.podspec        — spec.version, what CocoaPods integrators resolve
+#   * GopaySDK.podspec        — spec.version, which scripts/demo-sdk-source.sh reads (CocoaPods
+#                               Trunk is read-only, 3.2.0 is the last version pushed there)
 #   * sdk/sdk/GopaySDK.swift  — GopaySDK.version, what the SDK reports at runtime
-#   * README.md               — the versions in Installation, so a copied install gets this
-#                               release's API: the Swift package's `from:` is the release itself,
-#                               the pod's `~>` is its major line (see `replace_pod` below)
+#   * README.md               — the Swift package's `from:` in Installation, so a copied install
+#                               gets this release's API
 #
 # Invoked automatically by @semantic-release/exec's prepareCmd. Safe to run by hand too:
 #
@@ -57,28 +57,7 @@ replace_package() {
     echo "  $file (Swift package, from: \"$version\")"
 }
 
-# Rewrites the requirement of every `pod 'GopaySDK', '~> <major.minor>'` in `file` to the
-# release's major line, `~> <major>.0`, failing the same way when there is none.
-#
-# The major line and not the release's own minor: `~> 3.0` takes the newest 3.x CocoaPods has,
-# so a fresh install gets this release wherever it is on Trunk, and the line never asks for a
-# version that is not there. That matters because Trunk is read-only from December 2, 2026:
-# a release after that date exists as a Swift package only, and `~> 3.2` would then fail to
-# resolve.
-replace_pod() {
-    local file="$1"
-    local path="$root/$file"
-    local line="${version%%.*}.0"
-
-    POD_LINE="$line" perl -0777 -pi -e \
-        "die qq(no GopaySDK pod requirement in \$ARGV\n) unless s/(pod 'GopaySDK', '~> )[^'\n]*(')/\$1\$ENV{POD_LINE}\$2/g" \
-        "$path"
-
-    echo "  $file (pod, '~> $line')"
-}
-
 echo "Setting version $version in:"
 replace "GopaySDK.podspec" 'spec\.version'
 replace "sdk/sdk/GopaySDK.swift" 'public static let version'
 replace_package "README.md"
-replace_pod "README.md"
