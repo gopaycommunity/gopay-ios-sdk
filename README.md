@@ -1,13 +1,12 @@
 # Gopay iOS SDK (`GopaySDK`)
 
-[![CocoaPods](https://img.shields.io/cocoapods/v/GopaySDK)](https://cocoapods.org/pods/GopaySDK)
 [![semantic-release: angular](https://img.shields.io/badge/semantic--release-angular-e10079)](https://github.com/semantic-release/semantic-release)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 iOS SDK for charging GoPay payments from a mobile app, for the GoPay Payments 4.0 API:
 [API documentation](https://api-docs.gopay.com/en/api),
 [OpenAPI specification](https://api-docs.gopay.com/spec/en/payments.yaml),
-[`GopaySDK` on CocoaPods](https://cocoapods.org/pods/GopaySDK).
+[releases on GitHub](https://github.com/gopaycommunity/gopay-ios-sdk/releases).
 
 ## Overview
 
@@ -74,8 +73,8 @@ targets: [
 
 ### CocoaPods
 
-CocoaPods Trunk is read-only from December 2, 2026. Versions released after that date are
-available through Swift Package Manager only.
+The last version on CocoaPods is 3.2.0: CocoaPods Trunk is read-only from December 2, 2026, and
+newer versions are released as a Swift package only. Use Swift Package Manager for anything newer.
 
 ```ruby
 target 'YourApp' do
@@ -88,9 +87,6 @@ end
 pod repo update
 pod install
 ```
-
-The badge at the top of this README shows the latest version on
-[CocoaPods](https://cocoapods.org/pods/GopaySDK).
 
 ---
 
@@ -2003,33 +1999,26 @@ commitlint enforces conventional commits with a `GPMOB-` reference, so the commi
 picks the next version. Don't tag by hand — SPM consumers resolve the tag semantic-release made.
 
 A release runs only when someone starts the manual `release` step in the Bitbucket pipeline of the
-newest commit on `master`. The pipeline then pushes the release commit and its tag to GitHub, and
-the CocoaPods push below follows.
+newest commit on `master`. The pipeline then pushes the release commit and its tag to GitHub.
 
 The tag creates the GitHub release on its own: the `GitHub release` workflow names it after the
 version and takes its notes from `CHANGELOG.md` at the tag. To create one for an older tag, or to
 rewrite its notes, run the workflow by hand with that tag.
 
 `@semantic-release/exec` runs [`scripts/set-version.sh`](scripts/set-version.sh) as part of that
-same release, which rewrites `spec.version` in `GopaySDK.podspec` and the `GopaySDK.version`
-constant in [`sdk/sdk/GopaySDK.swift`](sdk/sdk/GopaySDK.swift) to match — both are committed by
-`@semantic-release/git` alongside `CHANGELOG.md` and `package.json`, so a release can't leave them
-out of sync the way the podspec used to drift. Run it by hand if you ever need to (e.g. to check
-what a release would rewrite):
+same release, which rewrites `spec.version` in `GopaySDK.podspec`, the `GopaySDK.version` constant
+in [`sdk/sdk/GopaySDK.swift`](sdk/sdk/GopaySDK.swift) and the Swift package's `from:` in
+[Installation](#installation) to match — all are committed by `@semantic-release/git` alongside
+`CHANGELOG.md` and `package.json`, so a release can't leave them out of sync. Run it by hand if you
+ever need to (e.g. to check what a release would rewrite):
 
 ```bash
 ./scripts/set-version.sh 1.6.0
 ```
 
-CocoaPods publishing itself is not automated — after a release, push the podspec:
-
-```bash
-pod spec lint GopaySDK.podspec --allow-warnings   # validates against the remote tag
-pod trunk push GopaySDK.podspec --allow-warnings
-```
-
-Use `pod spec lint`, not `pod lib lint` — the latter only checks local sources and passes even when
-`spec.version` points at a tag that doesn't exist.
+Nothing is pushed to CocoaPods any more: Trunk is read-only from December 2, 2026, and 3.2.0 is the
+last version there. `GopaySDK.podspec` stays in the repository, and its `spec.version` follows the
+release.
 
 ---
 
