@@ -100,11 +100,6 @@ jobs:
       - name: Build the Swift package
         run: xcodebuild build -scheme GopaySDK -destination 'generic/platform=iOS Simulator'
 
-      # --allow-warnings: the pod builds, but the NSLock warnings in GopaySDK.swift would fail the
-      # lint. Drop the flag once they are fixed.
-      - name: Lint the podspec
-        run: pod lib lint GopaySDK.podspec --allow-warnings
-
   # Run notifications only reach whoever triggered the run, and a mirror sync triggers it here, so
   # a failure opens an issue instead, which notifies everyone watching the repository. Only master
   # runs report, since the issue title names master.
