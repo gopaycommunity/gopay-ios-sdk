@@ -809,7 +809,12 @@ struct PaymentView: View {
 }
 ```
 
-You can also encrypt card data you collected yourself:
+`encryptCardData(_:)` takes the card as plain values, so the code that calls it holds the card
+data. The GoPay guide ([PCI DSS scope](https://api-docs.gopay.com/en/docs/01-security.md)) says
+the merchant's code must not collect cardholder data itself, and the SAQ-A it names is for an
+integration where the SDK collects the card. Take the card with `PaymentCardForm`. Before you
+collect a card in your own code and pass it to `encryptCardData(_:)`, confirm with GoPay at
+`integration@gopay.com` that your integration may do so and which PCI DSS scope it puts you in.
 
 ```swift
 let jwe = try await GopaySDK.shared.encryptCardData(
@@ -1922,8 +1927,10 @@ A checklist for a secure release. The same list, in the same order, is in the An
 - According to the GoPay guide
   ([PCI DSS scope](https://api-docs.gopay.com/en/docs/01-security.md)), an integration where the
   GoPay SDK collects and encrypts the card and your code handles only the resulting JWE or card
-  token qualifies for SAQ-A. Your code must not collect card data itself or build the JWE: the
-  GoPay client SDK is the only supported source of a JWE.
+  token qualifies for SAQ-A. The guide says your code must not collect card data itself or build
+  the JWE: the GoPay client SDK is the only supported source of a JWE. `PaymentCardForm` is that
+  integration. `encryptCardData(_:)` with a card your own code collected is not, see
+  "Card form → JWE".
 
 ## Testing
 
