@@ -135,8 +135,10 @@ struct CheckoutResultView: View {
                     .buttonStyle(PrimaryButtonStyle())
             }
 
+            // Not while Refresh waits: leaving closes the session under the wait. Android does the same.
             Button(outcome.isSuccess ? "Back to shop" : "Cancel order", action: onDone)
                 .buttonStyle(outcome.isSuccess ? AnyButtonStyleBox(PrimaryButtonStyle()) : AnyButtonStyleBox(SecondaryButtonStyle()))
+                .disabled(isRefreshing)
         }
         .padding(.top, 4)
     }

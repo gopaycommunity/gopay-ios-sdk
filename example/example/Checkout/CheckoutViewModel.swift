@@ -311,7 +311,9 @@ final class CheckoutViewModel {
     /// than a new payment being offered.
     private func settleAfterInterruption(_ first: GopaySDKError, session: any PaymentSessionApi) async {
         var error = first
-        var lastRead: ChargePaymentResponse?
+        // The charge the result screen shows, if it shows one, until a read says more: a read
+        // that fails keeps it on screen rather than an empty receipt. Android starts from it too.
+        var lastRead = shownCharge(of: session)
         while true {
             let read: PaymentOutcome
             do {
@@ -414,6 +416,12 @@ final class CheckoutViewModel {
         if let leaving { await leaving.close() }
     }
 
+    /// The charge the result screen shows for `session`'s payment; one left from another payment
+    /// says nothing about this one. Android reads it the same way.
+    private func shownCharge(of session: any PaymentSessionApi) -> ChargePaymentResponse? {
+        outcome?.paymentId == session.paymentId ? outcome?.response : nil
+    }
+
     /// Waits for the charge again — used by the pending result screen.
     func refreshChargeState() async {
         guard let session, !isBusy else { return }
@@ -427,7 +435,16 @@ final class CheckoutViewModel {
             // payment is read once more, and the result screen stays up when it cannot be.
             await settleAfterInterruption(error, session: session)
         } catch {
-            banner = error.localizedDescription
+            // On the result screen, which is the one on screen, rather than in the checkout's
+            // banner behind it; the charge it showed stays. Android does the same.
+            let shown = shownCharge(of: session)
+            outcome = Outcome(
+                state: shown?.state ?? .unknown,
+                response: shown,
+                message: "Couldn't check the payment: \(Self.describe(error))",
+                paymentId: session.paymentId,
+                isUnread: true
+            )
         }
         busyLabel = nil
         await replaceSpentPayment()
@@ -439,7 +456,7 @@ final class CheckoutViewModel {
         // `submitCardForm` switches the form's `.onSubmit` validation on itself, so an empty or
         // invalid card shows its errors here without the view model touching the form's
         // `submitAttempted` flag, as on Android.
-        busyLabel = "Encrypting card…"
+        busyLabel = "Checking your card…"
         let jwe: String
         do {
             jwe = try await services.submitCardForm()

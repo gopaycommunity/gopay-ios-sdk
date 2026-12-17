@@ -133,7 +133,8 @@ Four sections, top to bottom. Sections 3 and 4 only appear once a session is liv
    `payment_secret` and `return_url`, the address the payment was created with, which 3DS
    verification watches for.
 2. **Payment session** — *Start session* exchanges that pair for a payment-scoped JWT.
-   *Close session* wipes the secret and token.
+   *Close session* wipes the secret and token. *Restart session* closes the session first and
+   drops its card token, JWE and 3DS link, so a start that fails leaves no session behind.
 3. **Operations** — *Get status*, *Get Apple Pay info*, *Charge with Apple Pay*,
    *Get test card token (server)*, *Charge a payment*, *Get charge state*, *Await charge state*,
    *Handle 3DS verification*, *Get QR payment info*.
@@ -147,7 +148,8 @@ Four sections, top to bottom. Sections 3 and 4 only appear once a session is liv
 A 3DS redirect URL in the charge response enables **Handle 3DS verification**, which opens the
 managed WebView. The gateway does not always answer the charge with the action: when it does not,
 the console polls `getChargeState()` once a second for 20 seconds and enables the button as soon
-as the action turns up, so the challenge window is not lost to hand-refreshing. A poll that fails
+as the action turns up, so the challenge window is not lost to hand-refreshing. An action without
+a `redirect_url` keeps the watch going. A poll that fails
 is logged and the watch carries on. After the verification returns, the gateway still answers
 `PROCESSING` for a while, so the console polls the same way until the charge reaches `SUCCEEDED`
 or `FAILED`, with the same cap. The link stays armed after a failed or dismissed verification, so

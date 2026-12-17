@@ -94,10 +94,16 @@ struct ContentView: View {
         section("2. Payment session") {
             button(session == nil ? "Start session" : "Restart session", system: "key.fill") {
                 if let existing = session { await existing.close() }
-                // Dropped before the call, not after it: a start that throws would otherwise
-                // leave the previous payment's link armed, and the next tap would open the
-                // verification of a long dead payment. Android drops it here too.
-                await MainActor.run { pending3ds = nil }
+                // Everything of the old session goes before the call, not after it: a start that
+                // throws would otherwise leave the closed session behind, every operation answering
+                // AUTH_013, and the previous payment's 3DS link, card token and JWE armed for the
+                // next tap. Android drops the same.
+                await MainActor.run {
+                    session = nil
+                    pending3ds = nil
+                    cardToken = ""
+                    jwe = ""
+                }
                 let started = try await GopaySDK.shared.startPaymentSession(
                     paymentId: paymentId,
                     paymentSecret: paymentSecret
@@ -113,6 +119,8 @@ struct ContentView: View {
                     await MainActor.run {
                         session = nil
                         pending3ds = nil
+                        cardToken = ""
+                        jwe = ""
                     }
                     log("Session closed.")
                 }
@@ -403,19 +411,27 @@ struct ContentView: View {
     /// callers check the response first and fall back to this. Without it the tester has to race
     /// the gateway by hand, and the challenge window is only tens of seconds long.
     private func watchForAction(_ session: PaymentSession) async throws {
+        // An action that stays the same is logged once, not on each of up to 20 reads.
+        var shownAction: String?
         let found = try await watch(session) { state, attempt in
             if let action = state.action {
-                log("// poll \(attempt) -> \(state.state.rawValue)\n"
-                    + "Action: \(action.actionType.rawValue) (\(action.state?.rawValue ?? "nil"))\n"
-                    + "Redirect: \(action.redirectUrl ?? "N/A")")
+                let described = "Action: \(action.actionType.rawValue) (\(action.state?.rawValue ?? "nil"))\n"
+                    + "Redirect: \(action.redirectUrl ?? "N/A")"
+                if described != shownAction {
+                    log("// poll \(attempt) -> \(state.state.rawValue)\n" + described)
+                    shownAction = described
+                }
                 if let pending = Pending3ds(state) {
                     pending3ds = pending
                     log("3DS required — tap \"Handle 3DS verification\" now, the window is short.")
+                    return true
                 }
-                return true
+                // An action without an address to open is nothing to tap yet: watching on, the
+                // address can still come with a later read.
             }
             if Self.isTerminal(state.state) {
-                log("// poll \(attempt) -> \(state.state.rawValue), no action")
+                let ending = state.action == nil ? "no action" : "an action without redirect_url"
+                logResponse("poll \(attempt) -> \(state.state.rawValue), \(ending)", state)
                 return true
             }
             return false
@@ -463,8 +479,13 @@ struct ContentView: View {
     /// charge as the outcome. The watch runs with the same interval and cap as the action watch.
     private func watchForFinalState(_ session: PaymentSession) async throws {
         let settled = try await watch(session) { state, attempt in
-            log("// poll \(attempt) -> \(state.state.rawValue)")
-            return Self.isTerminal(state.state)
+            guard Self.isTerminal(state.state) else {
+                log("// poll \(attempt) -> \(state.state.rawValue)")
+                return false
+            }
+            // The whole charge once it is over, so its fail_reason and card show as after any read.
+            logResponse("poll \(attempt) -> ChargePaymentResponse", state)
+            return true
         }
         if !settled {
             log("No terminal state after \(Self.pollAttempts) polls; charge still in flight, tap \"Get charge state\" later.")

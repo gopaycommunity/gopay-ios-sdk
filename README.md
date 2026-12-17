@@ -342,7 +342,7 @@ struct CheckoutView: View {
             // The card the form holds, encrypted into a JWE; the form empties itself.
             jwe = try await GopaySDK.shared.submitCardForm()
         } catch let error as GopaySDKError where error.code == .validationCardFormEmpty {
-            return "Enter the card"
+            return "Enter your card"
         } catch let error as GopaySDKError where error.code == .validationInvalidInput {
             return "Check the card details"
         } catch {

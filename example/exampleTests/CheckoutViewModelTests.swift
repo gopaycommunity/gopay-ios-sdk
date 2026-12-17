@@ -745,6 +745,72 @@ struct CheckoutViewModelTests {
         #expect(model.paymentId == "p2")
     }
 
+    /// A refresh that fails and then cannot read the payment starts from the charge the result
+    /// screen showed, so the receipt keeps it rather than going empty. Android does the same.
+    @Test func aRefreshThatCannotReadThePaymentKeepsTheChargeItShowed() async {
+        let shop = Shop()
+        let model = await openCheckout(shop)
+        let session = shop.sessions[0]
+        session.waits = [
+            .failure(error(.paymentTimeout, charge: ChargePaymentResponse(id: "ch", state: .processing))),
+            .failure(error(.networkServerError, status: 503))
+        ]
+
+        await model.pay()
+        #expect(model.outcome?.response?.state == .processing)
+
+        await model.refreshChargeState()
+
+        #expect(model.outcome?.isUnread == true)
+        #expect(model.outcome?.response?.id == "ch")
+        #expect(model.outcome?.state == .processing)
+        #expect(model.outcome?.paymentId == "p1")
+        #expect(shop.created == 1)
+    }
+
+    /// A refresh that fails with an error that is not the SDK's goes to the result screen, the one
+    /// on screen, as a state that could not be read, not to the checkout's banner behind it.
+    @Test func aRefreshErrorOutsideTheSdkIsAnUnreadResult() async {
+        let shop = Shop()
+        let model = await openCheckout(shop)
+        let session = shop.sessions[0]
+        session.waits = [
+            .failure(error(.paymentTimeout, charge: ChargePaymentResponse(id: "ch", state: .processing))),
+            .failure(URLError(.timedOut))
+        ]
+
+        await model.pay()
+        await model.refreshChargeState()
+
+        #expect(model.outcome?.isUnread == true)
+        #expect(model.outcome?.message?.hasPrefix("Couldn't check the payment: ") == true)
+        #expect(model.outcome?.response?.id == "ch")
+        #expect(model.outcome?.paymentId == "p1")
+        #expect(model.banner == nil)
+        #expect(session.outcomeReads == 0)
+    }
+
+    /// The charge on the result screen belongs to the payment it was read for. After a decline the
+    /// failure stays on screen while the next payment opens; a refresh of that next payment that
+    /// cannot be read does not show the declined payment's charge as its own.
+    @Test func aRefreshOfTheNextPaymentDoesNotShowTheDeclinedCharge() async {
+        let shop = Shop()
+        let model = await openCheckout(shop)
+        shop.sessions[0].waits = [.failure(error(.paymentDeclined, charge: ChargePaymentResponse(id: "ch", state: .failed)))]
+
+        await model.pay()
+        #expect(model.outcome?.paymentId == "p1")
+        #expect(model.paymentId == "p2")
+
+        shop.sessions[1].waits = [.failure(URLError(.timedOut))]
+        await model.refreshChargeState()
+
+        #expect(model.outcome?.isUnread == true)
+        #expect(model.outcome?.paymentId == "p2")
+        #expect(model.outcome?.response == nil)
+        #expect(model.outcome?.state == .unknown)
+    }
+
     /// A challenge shown by the wait after an interrupted charge and closed by the shopper is
     /// read once more, and ends like any challenge the shopper closed: a banner, a new payment.
     @Test func aChallengeClosedInTheSecondWaitIsReadAgain() async {
