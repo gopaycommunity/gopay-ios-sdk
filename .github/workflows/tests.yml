@@ -100,6 +100,31 @@ jobs:
       - name: Build the Swift package
         run: xcodebuild build -scheme GopaySDK -destination 'generic/platform=iOS Simulator'
 
+      # The committed demo project builds against the local package (scripts/demo-sdk-source.sh);
+      # one left on the released package would test the demo against the last release instead.
+      - name: The demo project points at the local package
+        # The SDK's reference is found by what it points at and then by its ID in the project's
+        # package list, so another remote package in the demo would not trip this.
+        run: |
+          python3 - example/example.xcodeproj/project.pbxproj <<'PY'
+          import re, sys
+          path = sys.argv[1]
+          text = open(path).read()
+          objects = dict(re.findall(r"^\t\t(\w{24}) /\*[^\n]*?\*/ = \{\n(.*?)^\t\t\};", text, re.S | re.M))
+          listed = set(re.findall(r"(\w{24})", "".join(re.findall(r"packageReferences = \((.*?)\);", text, re.S))))
+          def fail(message):
+              print(f"::error file={path}::{message}")
+              sys.exit(1)
+          released = [i for i, body in objects.items()
+                      if "isa = XCRemoteSwiftPackageReference;" in body and "gopay-ios-sdk" in body]
+          if released:
+              fail("The demo project points at the released SDK package. Run scripts/demo-sdk-source.sh local before committing.")
+          local = [i for i, body in objects.items()
+                   if "isa = XCLocalSwiftPackageReference;" in body and re.search(r"relativePath = \.\.;", body)]
+          if not any(i in listed for i in local):
+              fail("The demo project has no local package reference to the SDK (relativePath = ..). Run scripts/demo-sdk-source.sh local.")
+          PY
+
   # Run notifications only reach whoever triggered the run, and a mirror sync triggers it here, so
   # a failure opens an issue instead, which notifies everyone watching the repository. Only master
   # runs report, since the issue title names master.
