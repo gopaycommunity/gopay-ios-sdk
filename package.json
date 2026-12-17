@@ -8,11 +8,6 @@
     "scripts": {
         "prepare": "husky"
     },
-    "husky": {
-        "hooks": {
-            "commit-msg": "commitlint -E HUSKY_GIT_PARAMS"
-        }
-    },
     "commitlint": {
         "extends": [
             "@commitlint/config-conventional"
@@ -28,6 +23,9 @@
             "references-empty": [
                 2,
                 "never"
+            ],
+            "body-max-line-length": [
+                0
             ]
         }
     },
