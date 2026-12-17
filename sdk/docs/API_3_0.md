@@ -172,6 +172,15 @@ What an integration written against 2.7 has to change before it builds:
   `VALIDATION_008` and `VALIDATION_007`.
 - Everything under "Removed".
 
+## 3.1.0
+
+- **Card metadata with the JWE.** `submitCardFormWithMetadata` returns the JWE together with what
+  the gateway knows about the card (the BIN lookup): its scheme, whether it is a corporate card,
+  its brand, debit or credit, the issuer and the issuer's country. `submitCardForm` is unchanged.
+- **The card form checks the card brand.** It accepts Visa, Visa Electron, Mastercard and Maestro;
+  a number of any other brand is refused like one that fails the Luhn check, and the submit throws
+  `VALIDATION_007`. `encryptCardData` is unchanged.
+
 ## 3.1.1
 
 - A second `initialize` with the same connection (the environment, including the base URL of a
@@ -180,3 +189,28 @@ What an integration written against 2.7 has to change before it builds:
   `customLocales` take effect, and on Android the Context. With a different connection it switches
   and closes every open payment session. Before, iOS kept the sessions on the old connection and
   Android left them open and unreachable.
+
+## 3.2.0
+
+3.2 adds to 3.1 and removes nothing. The API changes are below; the README of each SDK has the
+full list under "What changed in 3.2", fixes of one platform only included.
+
+- The default request timeout is 30 seconds on both platforms; the iOS SDK waited 60 before.
+- The 3DS return URL is matched up to a boundary: the return URL itself, or an address that
+  continues it with `/`, `?`, `#` or `&`.
+- The expiration and the CVV take the digits 0 to 9 only, as the card number has since 3.1.
+  `encryptCardData` refuses digits of other scripts in any field with `VALIDATION_007`.
+- `initialize` replaces the custom locales of the one before; locales added with
+  `GopayLocales.register` stay.
+- A second start for a payment with a live session throws `AUTH_012` at once, before the token
+  request.
+- One submit per form at a time: a second `submitCardForm` or `submitCardFormWithMetadata` while
+  the first runs returns the first call's result.
+- The older of two forms under one `formId` is read again when the newer one leaves.
+- A submit raises `submitAttempted` in the hidden validation mode too, as the Android form
+  already did. On iOS, the `validation` and the `submitAttempted` binding changed on a form on
+  screen reach the SDK, as on Android. A form the host stops driving carries on from the last
+  value it showed.
+- On Android, `GopaySDK.clearCardFormData(formId)` works before `initialize`, as it does on iOS.
+- On iOS, `fontFamily` takes the name of a font family as well as the PostScript name of a face,
+  in any letter case, and the weights pick the face; the Android theme takes a family already.

@@ -68,7 +68,8 @@ The app opens on `RootView`: two destinations, and an environment badge.
 - **3DS challenge on charge** picks the `challengePreference` every charge of both surfaces sends:
   Auto (default), Challenge or No challenge. A preference, not an order: the issuer decides.
 - **Payment amount** picks what every payment of both surfaces charges: 1 Kč (default) or
-  1 000 Kč. The checkout's demo discount follows it. GoPay told us that the sandbox asks for a 3DS
+  1 000 Kč. The checkout's demo discount follows it. Both amounts end in `00`, which the sandbox
+  authorises; an amount ending in `04` it declines. GoPay told us that the sandbox asks for a 3DS
   challenge on the card `5443 2280 0024 0128` (12/28, 123) on a payment of more than 800 CZK or
   30 EUR, so try 1 000 Kč with that card (see "Testing on the sandbox" in the SDK README).
 - The **environment badge** at the bottom shows the active gateway (`● SANDBOX
