@@ -156,16 +156,20 @@ extension CardFormResetTests {
             try #require(isVisible(cardNumber, in: window) == !isCaptured, "the cover did not follow the capture")
         }
 
+        func showsPanError() -> Bool { showsError(under: cardNumber, above: expiration, in: window) }
+
         try await tap(cardNumber)
         type("4444", into: cardNumber)
-        let quiet = await settledValue { formHeight(in: window) }
+        await drainMainQueue(laidOut: window)
+        #expect(!showsPanError(), "an error while the customer is still typing")
 
         try await capture(true)
         await settle(until: !cardNumber.isFirstResponder)
         deliver(.editingDidEnd, to: cardNumber)
         try await capture(false)
-        let afterCapture = await settledValue { formHeight(in: window) }
-        #expect(afterCapture == quiet, "the cover taking the keyboard counted as leaving the field")
+        // A short wait for an error that comes late, as the one below does once the field is left.
+        _ = await settle(timeout: 0.5, until: showsPanError())
+        #expect(!showsPanError(), "the cover taking the keyboard counted as leaving the field")
 
         // Typed out under the cover: the focus goes nowhere, now or once the capture ends.
         try await capture(true)
@@ -175,14 +179,14 @@ extension CardFormResetTests {
         #expect(!expiration.isFirstResponder)
         #expect(!cardNumber.isFirstResponder)
 
-        // The customer leaving the field does show its error, so the height above says something.
+        // The customer leaving the field does show its error, so its absence above says something.
         let end = NSRange(location: 0, length: (cardNumber.text ?? "").utf16.count)
         _ = cardNumber.delegate?.textField?(cardNumber, shouldChangeCharactersIn: end, replacementString: "4444")
         try await tap(cardNumber)
         cardNumber.resignFirstResponder()
         deliver(.editingDidEnd, to: cardNumber)
-        await settle(until: formHeight(in: window) > quiet)
-        #expect(formHeight(in: window) > quiet, "an error for a field the customer left")
+        await settle(until: showsPanError())
+        #expect(showsPanError(), "an error for a field the customer left")
     }
 
     /// A field handing the focus to another one that cannot take it does not keep the keyboard:

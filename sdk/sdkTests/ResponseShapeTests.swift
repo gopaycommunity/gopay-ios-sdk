@@ -72,6 +72,53 @@ struct ResponseShapeTests {
         #expect(encoded["order_number"] as? String == "ORD-1")
     }
 
+    /// `PaymentDetails` decodes by hand (for the lenient nested charge) and encodes with the
+    /// synthesized encoder, so a field added to the model and its coding keys but left out of the
+    /// decoder, or read under another key, would decode as absent without a compiler error. The
+    /// fixture sets every field, down to the customer, the charge, its action and its card details.
+    /// Two checks guard it: no optional field of the payment or of a model nested in it decodes as
+    /// absent, so a new field fails here until the fixture and the decoder carry it, and what the
+    /// encoder writes back is the fixture itself, so no field is read or written under another key.
+    @Test func everyFieldOfAPaymentSurvivesTheRoundTrip() throws {
+        var json = try object(payment)
+        json["state"] = "PAID"
+        json["customer"] = ["email": "jan@example.com", "first_name": "Jan", "last_name": "Novak",
+                            "phone_number": "+420777000111", "city": "Praha", "street": "Na Prikope 1",
+                            "postal_code": "11000", "country_code": "CZE", "customer_id": "c-7"]
+        json["charge"] = ["id": "51", "state": "SUCCEEDED", "fail_reason": "NONE",
+                          "action": ["action_type": "EMV3DS", "state": "CHALLENGE_REQUIRED",
+                                     "redirect_url": "https://3ds.example/step"],
+                          "payment_instrument": ["payment_instrument": "PAYMENT_CARD",
+                                                 "details": ["input_type": "ENCRYPTED_CARD",
+                                                             "masked_pan": "444444******4448",
+                                                             "expiration_month": "12", "expiration_year": "28",
+                                                             "scheme": "VISA", "fingerprint": "f-1"]]]
+        let details = try decode(PaymentDetails.self, json)
+
+        let absent = absentFields(of: details, at: "payment")
+        #expect(absent.isEmpty, "\(absent) did not decode; add them to the fixture and the decoder")
+
+        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(details)) as? NSDictionary)
+        #expect(encoded == json as NSDictionary, "a field the decoder dropped or the encoder renamed")
+    }
+
+    /// The paths of the optional fields of `value` that hold nothing, followed into every model of
+    /// the SDK nested in it, as `payment.charge.action.redirectUrl`.
+    private func absentFields(of value: Any, at path: String) -> [String] {
+        Mirror(reflecting: value).children.flatMap { field -> [String] in
+            let fieldPath = "\(path).\(field.label ?? "?")"
+            var unwrapped = field.value
+            let mirror = Mirror(reflecting: unwrapped)
+            if mirror.displayStyle == .optional {
+                guard let some = mirror.children.first else { return [fieldPath] }
+                unwrapped = some.value
+            }
+            let isModel = Mirror(reflecting: unwrapped).displayStyle == .struct
+                && String(reflecting: type(of: unwrapped)).hasPrefix("sdk.")
+            return isModel ? absentFields(of: unwrapped, at: fieldPath) : []
+        }
+    }
+
     // MARK: QrPaymentDetails
 
     private let qr = """

@@ -57,7 +57,10 @@ struct HostCancellationTests {
 
 /// Accepts connections and never answers, so a WebView pointed at it keeps loading.
 private final class SilentServer {
+    struct NotReady: Error {}
+
     private let listener: NWListener
+    private var port: NWEndpoint.Port = .any
     private let queue = DispatchQueue(label: "silent-server")
     private var connections: [NWConnection] = []
 
@@ -79,10 +82,17 @@ private final class SilentServer {
             connection.start(queue: queue)
         }
         listener.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 5)
+        // Waits for the listener rather than for a fixed time: a loaded runner can take longer
+        // than a quiet Mac, and a server that was not ready yet had no port, so the challenge went
+        // to port 0, failed at once as unreachable and freed the guard the test then expects held.
+        guard ready.wait(timeout: .now() + settleTimeout) == .success, let port = listener.port else {
+            listener.cancel()
+            throw NotReady()
+        }
+        self.port = port
     }
 
-    var url: URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/challenge")! }
+    var url: URL { URL(string: "http://127.0.0.1:\(port.rawValue)/challenge")! }
 
     func stop() {
         listener.newConnectionHandler = nil

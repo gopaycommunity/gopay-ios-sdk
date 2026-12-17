@@ -219,6 +219,39 @@ struct GopayLocalesTests {
         }
     }
 
+    /// The labels the customer reads first, in every built-in language, word for word. The same
+    /// table is in the Android SDK's `GopayLocalesTest`, so a text changed on one platform fails
+    /// here until both carry it. The other fields are checked only for being there.
+    @Test func builtIn_keyLabelsReadAsTheyDoOnAndroid() {
+        let expected: [String: [String]] = [
+            "bg": ["Номер на картата", "Валидност", "CVV", "Плати"],
+            "cs": ["Číslo karty", "Platnost", "CVV", "Zaplatit"],
+            "de": ["Kartennummer", "Gültigkeit", "CVV", "Bezahlen"],
+            "en": ["Card number", "Expiration date", "CVV", "Pay"],
+            "es": ["Número de Tarjeta", "Fecha de vencimiento", "CVV", "Pagar"],
+            "et": ["Kaardi number", "Aegumiskuupäev", "CVV", "Maksa"],
+            "fr": ["Numéro de carte", "Validité", "CVV", "Payer"],
+            "hr": ["Broj kartice", "Važenje", "CVV", "Plati"],
+            "hu": ["Kártyaszám", "Érvényesség", "CVV", "Fizet"],
+            "it": ["Numero di carta", "Validità", "CVV", "Paga"],
+            "lt": ["Kortelės numeris", "Galiojimo data", "CVV", "Moketi"],
+            "lv": ["Kartes numurs", "Derīguma termiņš", "CVV", "Maksāt"],
+            "nl": ["Kaartnummer", "Vervaldatum", "CVV", "Betalen"],
+            "pl": ["Numer karty", "Ważność", "CVV", "Zapłać"],
+            "pt": ["Número do cartão", "Data de validade", "CVV", "Pagar"],
+            "ro": ["Numărul cardului", "Valabilitate", "CVV", "Plătește"],
+            "ru": ["Номер карты", "Срок действия", "CVV", "Оплатить"],
+            "sk": ["Číslo karty", "Platnosť", "CVV", "Zaplatiť"],
+            "sl": ["Številka kartice", "Veljavnost", "CVV", "Plačaj"],
+            "uk": ["Номер картки", "Термін дії", "CVV", "Сплатити"],
+        ]
+        #expect(Set(expected.keys) == Set(GopayLocales.builtIn.keys))
+        for (code, labels) in expected {
+            let s = GopayLocales.builtIn[code]
+            #expect([s?.panLabel, s?.expLabel, s?.cvvLabel, s?.pay] == labels, "Locale '\(code)'")
+        }
+    }
+
     @Test func defaultLocaleConstant_hasBuiltInEntry() {
         #expect(GopayLocales.defaultLocale == "cs")
         #expect(GopayLocales.builtIn[GopayLocales.defaultLocale] != nil)
